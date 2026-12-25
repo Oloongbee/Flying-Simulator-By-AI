@@ -1,0 +1,171 @@
+/** Scenario start states computed from airport geometry, the aircraft and the chosen weather. */
+import { Vector3 } from "three";
+import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
+import type { AircraftId, AircraftSpec, Airport, TimeOfDay, WeatherSettings } from "../core/types";
+import { HARBOR_AIRPORT, HOME_AIRPORT, VALLEY_AIRPORT } from "../world/layout";
+import { isJet, isLight } from "./aircraft-profile";
+import { endIntoWind, METRES_PER_NAUTICAL_MILE, pointOnRunway, type RunwayTarget } from "./runway";
+import {
+    approachHeightFeet,
+    findScenario,
+    type ScenarioDefinition,
+    type ScenarioId,
+} from "./scenario-catalog";
+
+export * from "./scenario-catalog";
+
+export type Difficulty = "beginner" | "standard" | "realistic";
+
+export const AUTOLAND_DISTANCE = 12;
+export const AUTOLAND_HEIGHT_FEET = 3000;
+
+export interface ScenarioOptions {
+    difficulty: Difficulty;
+    timeOfDay: TimeOfDay;
+    weather: WeatherSettings;
+    /** Defaults to the Cessna. */
+    aircraft?: AircraftId;
+}
+
+export type StartState =
+    | { kind: "ground"; position: Vector3; heading: number; engineRunning: boolean }
+    | {
+          kind: "air";
+          position: Vector3;
+          heading: number;
+          airspeedKnots: number;
+          flaps: number;
+          /** Null: the session asks the physics for the throttle holding this condition. */
+          throttle: number | null;
+          gearDown: boolean;
+          /** Flight path angle of the start, degrees. */
+          pathDegrees: number;
+      };
+
+export interface ScenarioSetup {
+    aircraft: AircraftId;
+    definition: ScenarioDefinition;
+    start: StartState;
+    /** Runway the navigation and coach refer to. */
+    target: RunwayTarget;
+    /** Runway used for the take-off; differs from `target` on a transfer. */
+    departure: RunwayTarget;
+    weather: WeatherSettings;
+    timeOfDay: TimeOfDay;
+    difficulty: Difficulty;
+}
+
+function airportFor(spec: AircraftSpec, id: ScenarioId): Airport {
+    if (isJet(spec)) return HARBOR_AIRPORT;
+    return !isLight(spec) && id === "nightLanding" ? HARBOR_AIRPORT : HOME_AIRPORT;
+}
+
+function freeFlightStart(spec: AircraftSpec, airport: Airport): StartState {
+    if (isLight(spec)) {
+        return {
+            kind: "air",
+            position: new Vector3(-1500, airport.elevation + 914, -1200),
+            heading: 90,
+            airspeedKnots: 100,
+            flaps: 0,
+            throttle: 0.7,
+            gearDown: true,
+            pathDegrees: 0,
+        };
+    }
+    const { x, y, z } = airport.center;
+    return {
+        kind: "air",
+        position: new Vector3(x - 5000, y + 1500, z - 2500),
+        heading: 90,
+        airspeedKnots: spec.speeds.cruise,
+        flaps: 0,
+        throttle: null,
+        gearDown: false,
+        pathDegrees: 0,
+    };
+}
+
+function approachStart(spec: AircraftSpec, runway: RunwayTarget, id: ScenarioId): StartState {
+    const { end } = runway;
+    const autoland = id === "autoland";
+    const light = isLight(spec);
+    const miles = autoland ? AUTOLAND_DISTANCE : light ? 3 : spec.pattern.finalLength;
+    const feet = autoland ? AUTOLAND_HEIGHT_FEET : approachHeightFeet(spec);
+    const air = {
+        kind: "air" as const,
+        position: pointOnRunway(end, -miles * METRES_PER_NAUTICAL_MILE, 0, feet * 0.3048),
+        heading: end.heading,
+    };
+    if (light) {
+        const throttle = 0.22;
+        return { ...air, airspeedKnots: 75, flaps: 10, throttle, gearDown: true, pathDegrees: -3 };
+    }
+    return {
+        ...air,
+        airspeedKnots: autoland ? spec.speeds.pattern : spec.speeds.base,
+        flaps: autoland ? spec.flaps.pattern : spec.flaps.base,
+        throttle: null,
+        gearDown: !spec.retractableGear,
+        pathDegrees: autoland ? 0 : -3,
+    };
+}
+
+export function buildScenario(id: ScenarioId, options: ScenarioOptions): ScenarioSetup {
+    const aircraft = options.aircraft ?? "c172";
+    const spec = AIRCRAFT_SPECS[aircraft];
+    const definition = findScenario(id, aircraft);
+    const weather = { ...options.weather };
+    let timeOfDay = options.timeOfDay;
+    if (definition.id === "nightLanding") timeOfDay = "night";
+    if (definition.id === "crosswind") {
+        weather.windDirection = 180;
+        weather.windSpeed = Math.max(weather.windSpeed, 11);
+        weather.gustSpeed = Math.max(weather.gustSpeed, weather.windSpeed + 5);
+        weather.turbulence = Math.max(weather.turbulence, 0.25);
+    }
+    const runwayAt = (airport: Airport): RunwayTarget => ({
+        airport,
+        end: endIntoWind(airport, weather.windDirection, weather.windSpeed),
+    });
+    const home = runwayAt(airportFor(spec, definition.id));
+    // Keep long tails on the runway.
+    const lineUpAlong = Math.max(25, spec.length * 0.65);
+    const lineUp: StartState = {
+        kind: "ground",
+        position: pointOnRunway(home.end, lineUpAlong, 0, 0),
+        heading: home.end.heading,
+        engineRunning: true,
+    };
+    const base = {
+        aircraft,
+        definition,
+        weather,
+        timeOfDay,
+        difficulty: options.difficulty,
+        target: home,
+        departure: home,
+    };
+    switch (definition.id) {
+        case "takeoff":
+        case "pattern":
+            return { ...base, start: lineUp };
+        case "transfer":
+            if (isJet(spec)) return { ...base, start: lineUp };
+            return { ...base, start: lineUp, target: runwayAt(VALLEY_AIRPORT) };
+        case "coldStart": {
+            const { position, heading } = home.airport.parking;
+            const start: StartState = {
+                kind: "ground",
+                position: position.clone(),
+                heading,
+                engineRunning: false,
+            };
+            return { ...base, start };
+        }
+        case "freeFlight":
+            return { ...base, start: freeFlightStart(spec, home.airport) };
+        default:
+            return { ...base, start: approachStart(spec, home, definition.id) };
+    }
+}

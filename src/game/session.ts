@@ -1,0 +1,263 @@
+/** One flight: physics, pilot controls, assists, autoflight, coach and assessment. No DOM. */
+import { Autoflight } from "../autoflight/autoflight";
+import { FlightControlLaws } from "../autoflight/flight-control-laws";
+import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
+import type {
+    AircraftSpec,
+    AutoflightCommand,
+    CockpitAction,
+    ControlInputs,
+    CrashReason,
+    InstrumentSettings,
+    NavigationState,
+    World,
+} from "../core/types";
+import { Assists } from "../input/assists";
+import type { PadReading } from "../input/gamepad";
+import { KeyRepeat } from "../input/key-repeat";
+import { Pilot, type KeySource } from "../input/pilot";
+import { createDefaultControls, FlightModel } from "../physics/flight-model";
+import { createWindField } from "../physics/wind";
+import { isLight, throttleFor, type ThrottleModel } from "./aircraft-profile";
+import { autopilotAdjustment, engageAutomation } from "./automation";
+import { Coach, type CoachOutput } from "./coach";
+import { createCoachInput, readCoachInput } from "./coach-input";
+import { createNavigationState, updateNavigation } from "./navigation";
+import { FEET_PER_METRE } from "./runway";
+import type { ScenarioSetup } from "./scenarios";
+import { LandingTracker } from "./scoring";
+import { startControls } from "./start-controls";
+
+export const CRASH_MESSAGES: Record<CrashReason, string> = {
+    hardLanding: "接地太重，起落架撑不住了。接地前要收油门并拉平。",
+    wingStrike: "翼尖或机身擦地。低空时坡度要小。",
+    propellerStrike: "螺旋桨打地。接地时保持机头略高，不要推杆。",
+    terrain: "撞上了地面。注意高度和地形。",
+    water: "掉进了水里。",
+    obstacle: "撞上了建筑或树木。",
+    overstress: "过载超限，机体解体。拉起时要柔和。",
+    overspeed: "超过极限速度，机体解体。俯冲时先收油门。",
+};
+
+/** Stick deflection that takes control back from the autopilot. */
+const OVERRIDE_STICK = 0.35;
+
+export interface SessionEvents {
+    onTouchdown(sinkRate: number): void;
+    onNotice?(text: string): void;
+}
+
+export class Session {
+    readonly spec: AircraftSpec;
+    readonly model: FlightModel;
+    /** What the pilot (or autopilot) holds; shown by the cockpit and the HUD. */
+    readonly controls: ControlInputs;
+    /** Surface commands behind the flight control laws; goes to physics and the exterior. */
+    readonly surfaceControls: ControlInputs = createDefaultControls();
+    readonly pilot: Pilot;
+    readonly autoflight: Autoflight;
+    readonly navigation: NavigationState = createNavigationState();
+    readonly instruments: InstrumentSettings;
+    readonly tracker: LandingTracker;
+    readonly coach: Coach;
+    coaching: CoachOutput = { phase: "lineUp", message: "", warning: "" };
+    override: Partial<ControlInputs> | null = null;
+    private readonly laws: FlightControlLaws;
+    private readonly assists = new Assists();
+    private readonly repeat = new KeyRepeat();
+    private readonly coachInput = createCoachInput();
+    private elapsed = 0;
+
+    constructor(
+        world: World,
+        readonly setup: ScenarioSetup,
+        private readonly events: SessionEvents
+    ) {
+        const { start, weather, difficulty, aircraft } = setup;
+        const spec = (this.spec = AIRCRAFT_SPECS[aircraft]);
+        const allowStructuralFailure = difficulty !== "beginner";
+        this.model = new FlightModel(
+            world.sampler,
+            createWindField(weather),
+            isLight(spec)
+                ? { allowStructuralFailure }
+                : { aircraft, massKg: spec.typicalMass, allowStructuralFailure }
+        );
+        let throttle = 0;
+        if (start.kind === "air") {
+            throttle =
+                start.throttle ??
+                throttleFor(this.model as ThrottleModel, spec, {
+                    ...start,
+                    altitude: start.position.y,
+                });
+        }
+        const initial = startControls(setup, throttle);
+        this.controls = createDefaultControls();
+        this.pilot = new Pilot(createDefaultControls(), spec);
+        this.pilot.reset(initial);
+        this.copy(initial, this.controls);
+        if (start.kind === "ground") {
+            const position = start.position.clone();
+            position.y = world.sampler.heightAt(position.x, position.z);
+            this.model.resetOnGround({
+                position,
+                heading: start.heading,
+                engineRunning: start.engineRunning,
+            });
+            // The crew has already set the flaps when the engines are running.
+            if (!isLight(spec)) this.model.state.flapAngle = initial.flapLever;
+        } else {
+            this.model.resetInAir({
+                position: start.position.clone(),
+                heading: start.heading,
+                airspeedKnots: start.airspeedKnots,
+                engineRunning: true,
+                flaps: start.flaps,
+                gearDown: start.gearDown,
+                throttle,
+            });
+            const trim = this.model.trimSetting;
+            this.controls.elevatorTrim = this.pilot.controls.elevatorTrim = trim;
+        }
+        const course = Math.round(setup.target.end.heading);
+        this.instruments = { altimeterSetting: 29.92, headingBug: course, course };
+        this.copy(this.controls, this.surfaceControls);
+        this.autoflight = new Autoflight(spec);
+        this.autoflight.reset(this.model.state, course);
+        if (start.kind === "air") {
+            const feet = this.model.state.position.y * FEET_PER_METRE;
+            this.autoflight.state.targetAltitude = Math.round(feet / 100) * 100;
+            this.autoflight.state.targetSpeed = start.airspeedKnots;
+        }
+        this.laws = new FlightControlLaws(spec);
+        this.laws.reset(this.model.state);
+        this.tracker = new LandingTracker(spec);
+        this.coach = new Coach(spec);
+        this.coach.reset(setup.definition.plan, start.kind === "air");
+        this.model.onTouchdown = (event) => {
+            this.tracker.touchdown(event, setup.target);
+            if (this.elapsed > 2) events.onTouchdown(event.sinkRateFeetPerMinute);
+        };
+        updateNavigation(this.navigation, setup.target, this.model.state.position);
+    }
+
+    get state() {
+        return this.model.state;
+    }
+
+    applyAction(action: CockpitAction): void {
+        const instruments = this.instruments;
+        const wrap = (value: number) => (value + 360) % 360;
+        if (action.kind === "changeAltimeterSetting") {
+            const next = instruments.altimeterSetting + action.delta;
+            instruments.altimeterSetting = Math.max(28, Math.min(31, next));
+        } else if (action.kind === "changeHeadingBug") {
+            instruments.headingBug = wrap(instruments.headingBug + action.delta);
+        } else if (action.kind === "changeCourse") {
+            instruments.course = wrap(instruments.course + action.delta);
+        } else if (action.kind === "autoflight") {
+            this.command(action.command);
+        } else {
+            if (action.kind === "toggleGear" && !this.gearMayMove()) return;
+            if (action.kind === "setThrottle") this.releaseAutothrottle();
+            this.pilot.apply(action);
+        }
+    }
+
+    /** The lever stays down with weight on the wheels. */
+    gearMayMove(): boolean {
+        if (!this.spec.retractableGear) {
+            this.events.onNotice?.("这架飞机的起落架是固定的");
+        } else if (this.state.onGround && this.pilot.controls.gearDown) {
+            this.events.onNotice?.("飞机在地面上，不能收起落架");
+        } else {
+            return true;
+        }
+        return false;
+    }
+
+    command(command: AutoflightCommand): void {
+        if (!this.spec.autoflight) {
+            this.events.onNotice?.("这架飞机没有自动驾驶");
+            return;
+        }
+        this.autoflight.command(command, this.state);
+    }
+
+    toggleAutopilot(): boolean {
+        if (!this.spec.autoflight) {
+            this.events.onNotice?.("这架飞机没有自动驾驶");
+            return false;
+        }
+        return engageAutomation(this.autoflight, this.state, !this.autoflight.state.autopilot);
+    }
+
+    releaseAutothrottle(): void {
+        if (!this.autoflight.state.autothrottle) return;
+        this.autoflight.command({ kind: "toggleAutothrottle" }, this.state);
+        this.events.onNotice?.("自动油门已断开");
+    }
+
+    tick(delta: number, keys: KeySource, pad: PadReading | null): void {
+        const state = this.model.state;
+        this.elapsed += delta;
+        this.adjustTargets(delta, keys);
+        if (this.pilot.throttleDemanded(keys, pad)) this.releaseAutothrottle();
+        this.pilot.update(
+            delta,
+            keys,
+            pad,
+            state.indicatedAirspeed,
+            state.onGround,
+            state.engine.running
+        );
+        this.copy(this.pilot.controls, this.controls);
+        const automatic = this.autoflight.state;
+        this.assists.apply(
+            this.controls,
+            state,
+            {
+                difficulty: this.setup.difficulty,
+                pitchKeys: this.pilot.pitchActive,
+                rollKeys: this.pilot.rollActive,
+                pedalKeys: this.pilot.pedalActive,
+                runwayHeading: this.setup.target.end.heading,
+                // Transports fly their own yaw damper and fly-by-wire laws.
+                coordinate: isLight(this.spec) || state.onGround,
+                hold: !this.spec.flyByWire && !automatic.autopilot,
+            },
+            delta
+        );
+        const stick = Math.max(
+            Math.abs(this.pilot.controls.aileron),
+            Math.abs(this.pilot.controls.elevator)
+        );
+        if (automatic.autopilot && stick > OVERRIDE_STICK) {
+            this.autoflight.command({ kind: "toggleAutopilot" }, state);
+        }
+        this.autoflight.apply(this.controls, state, this.navigation, delta);
+        // Levers moved by the automation stay where it left them.
+        if (automatic.autothrottle) this.pilot.controls.throttle = this.controls.throttle;
+        if (automatic.autopilot) this.pilot.controls.elevatorTrim = this.controls.elevatorTrim;
+        if (this.override) Object.assign(this.controls, this.override);
+        this.laws.apply(this.controls, state, this.surfaceControls, delta);
+        this.model.step(this.surfaceControls, delta);
+        this.tracker.observe(state.heightAboveGround);
+        updateNavigation(this.navigation, this.setup.target, state.position);
+        this.coaching = this.coach.update(readCoachInput(this.coachInput, this));
+    }
+
+    private copy(source: ControlInputs, target: ControlInputs): void {
+        const { switches, ...rest } = source;
+        Object.assign(target, rest);
+        Object.assign(target.switches, switches);
+    }
+
+    private adjustTargets(delta: number, keys: KeySource): void {
+        this.repeat.update(delta, keys.held, (code, fast) => {
+            const command = autopilotAdjustment(code, fast);
+            if (command) this.command(command);
+        });
+    }
+}

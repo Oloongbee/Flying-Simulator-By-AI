@@ -1,0 +1,149 @@
+/** Heads-up overlay: flight data strip, coach line, control position and tooltip. */
+import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
+import type {
+    AircraftSpec,
+    AircraftState,
+    AutoflightState,
+    ControlInputs,
+    WeatherSettings,
+} from "../core/types";
+import { autoflightLine } from "../game/automation";
+import { flapField, gearField, powerField, speedBrakeField } from "./hud-fields";
+import { element, setText } from "./dom";
+
+const FIELDS = [
+    ["speed", "指示空速 节", true],
+    ["altitude", "海拔 英尺", true],
+    ["height", "离地 英尺", true],
+    ["vertical", "升降 英尺/分", true],
+    ["heading", "航向 度", true],
+    ["power", "油门 · 转速", true],
+    ["flaps", "襟翼 度", true],
+    ["gear", "起落架", true],
+    ["spoiler", "减速板", true],
+    ["trim", "配平", false],
+    ["brake", "刹车", true],
+    ["wind", "风 度/节", false],
+] as const;
+
+type FieldId = (typeof FIELDS)[number][0];
+
+export class Hud {
+    visible = true;
+    readonly root = element("div");
+    private readonly values = new Map<FieldId, HTMLElement>();
+    private readonly optional: HTMLElement[] = [];
+    private readonly strip = element("div", "strip");
+    private readonly warning = element("div", "warning");
+    private readonly message = element("div");
+    private readonly dot = element("span", "dot");
+    private readonly pedal = element("span", "dot");
+    private readonly tooltip = element("div", "tooltip");
+    private readonly coachBox: HTMLElement;
+    private readonly stick: HTMLElement;
+    private readonly hint = element("div", "hint");
+    private hintTimer = 0;
+    private spec: AircraftSpec = AIRCRAFT_SPECS.c172;
+    private readonly labels = new Map<FieldId, HTMLElement>();
+    private readonly autoflight = element("div", "autoflight");
+
+    constructor() {
+        for (const [id, label, compact] of FIELDS) {
+            const value = element("b", "", "0");
+            const title = element("small", "", label);
+            const gauge = element("div", "gauge", title, value);
+            this.labels.set(id, title);
+            this.values.set(id, value);
+            if (!compact) this.optional.push(gauge);
+            this.strip.append(gauge);
+        }
+        this.coachBox = element("div", "coach", this.autoflight, this.warning, this.message);
+        this.autoflight.hidden = true;
+        this.stick = element(
+            "div",
+            "stick",
+            element("div", "box", this.dot),
+            element("div", "pedal", this.pedal)
+        );
+        this.tooltip.hidden = this.hint.hidden = this.warning.hidden = true;
+        this.root.append(this.strip, this.coachBox, this.stick, this.tooltip, this.hint);
+        this.root.hidden = true;
+        this.setAircraft(this.spec);
+    }
+
+    setAircraft(spec: AircraftSpec): void {
+        this.spec = spec;
+        const power = { piston: "转速", turboprop: "扭矩", turbofan: "N1" }[spec.engineKind];
+        this.labels.get("power")!.textContent = `油门 · ${power}`;
+        this.labels.get("flaps")!.textContent = spec.id === "c172" ? "襟翼 度" : "襟翼";
+        this.values.get("gear")!.parentElement!.hidden = !spec.retractableGear;
+        this.values.get("spoiler")!.parentElement!.hidden = !spec.speedBrake;
+        this.autoflight.hidden = true;
+    }
+
+    setAutoflight(state: AutoflightState | null): void {
+        const active = state && (state.autopilot || state.autothrottle || state.approachArmed);
+        this.autoflight.hidden = !this.visible || !active;
+        if (state && active) setText(this.autoflight, autoflightLine(state));
+    }
+
+    setCompact(compact: boolean): void {
+        for (const gauge of this.optional) gauge.hidden = compact;
+    }
+
+    toggle(): void {
+        this.visible = !this.visible;
+        this.strip.hidden = this.stick.hidden = this.message.hidden = !this.visible;
+    }
+
+    setCoach(message: string, warning: string): void {
+        setText(this.message, message);
+        this.message.hidden = !this.visible || !message;
+        setText(this.warning, warning);
+        this.warning.hidden = !warning;
+    }
+
+    showHint(text: string, seconds = 6): void {
+        setText(this.hint, text);
+        this.hint.hidden = false;
+        this.hintTimer = seconds;
+    }
+
+    setTooltip(text: string, x = 0, y = 0): void {
+        this.tooltip.hidden = !text;
+        if (!text) return;
+        setText(this.tooltip, text);
+        const rightmost = window.innerWidth - this.tooltip.offsetWidth - 8;
+        this.tooltip.style.left = `${Math.max(8, Math.min(x + 14, rightmost))}px`;
+        this.tooltip.style.top = `${y + 18}px`;
+    }
+
+    updateStick(controls: ControlInputs, delta: number): void {
+        this.dot.style.left = `${50 + controls.aileron * 46}%`;
+        this.dot.style.top = `${50 + controls.elevator * 46}%`;
+        this.pedal.style.left = `${50 + controls.rudder * 46}%`;
+        if (this.hintTimer > 0) {
+            this.hintTimer -= delta;
+            if (this.hintTimer <= 0) this.hint.hidden = true;
+        }
+    }
+
+    updateData(state: AircraftState, controls: ControlInputs, wind: WeatherSettings): void {
+        const set = (id: FieldId, text: string) => setText(this.values.get(id)!, text);
+        const round = (value: number, step = 1) => String(Math.round(value / step) * step || 0);
+        set("speed", round(state.indicatedAirspeed));
+        set("altitude", round(state.altitude * 3.28084, 10));
+        set("height", round(Math.max(0, state.heightAboveGround) * 3.28084));
+        set("vertical", round(state.verticalSpeed, 50));
+        set("heading", String(Math.round(state.heading) % 360 || 360).padStart(3, "0"));
+        set("power", powerField(this.spec, state, controls));
+        set("flaps", flapField(this.spec, state, controls));
+        if (this.spec.retractableGear) set("gear", gearField(state, controls));
+        if (this.spec.speedBrake) set("spoiler", speedBrakeField(state, controls));
+        const trim = Math.round(controls.elevatorTrim * 100);
+        set("trim", trim === 0 ? "中立" : `${trim > 0 ? "抬" : "低"} ${Math.abs(trim)}`);
+        const brake = controls.parkingBrake ? "停机" : controls.brakeLeft > 0.1 ? "刹车中" : "松开";
+        set("brake", brake);
+        set("wind", `${Math.round(wind.windDirection)}/${Math.round(wind.windSpeed)}`);
+    }
+}

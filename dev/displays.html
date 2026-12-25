@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8" />
+        <title>座舱屏幕测试页</title>
+        <style>
+            html,
+            body {
+                margin: 0;
+                background: #333;
+            }
+            #screens {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                padding: 8px;
+            }
+            #screens canvas {
+                height: calc(50vh - 20px);
+                max-width: calc(33vw - 12px);
+                object-fit: contain;
+            }
+            #screens.single canvas {
+                height: calc(100vh - 40px);
+            }
+            #info {
+                color: #fff;
+                font: 12px monospace;
+                padding: 0 8px;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="screens"></div>
+        <div id="info"></div>
+        <script type="module" src="./displays.ts"></script>
+    </body>
+</html>

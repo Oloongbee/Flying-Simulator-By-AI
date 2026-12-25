@@ -1,0 +1,358 @@
+/** Main loop and wiring between the session, views, input, audio and interface. */
+import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
+import type { ControlInputs, ViewMode, World } from "../core/types";
+import { GameAudio, type AudioListenerInfo } from "../audio/audio";
+import { GamepadInput } from "../input/gamepad";
+import { Keyboard } from "../input/keyboard";
+import { PointerInput } from "../input/pointer";
+import { element } from "../ui/dom";
+import { LoadingNote } from "../ui/loading-note";
+import { Hud } from "../ui/hud";
+import { MapOverlay } from "../ui/map";
+import { Menus } from "../ui/menus";
+import { CameraRig } from "./camera";
+import { isLight } from "./aircraft-profile";
+import { FlightAlerts } from "./flight-alerts";
+import { pressKey, pressPad } from "./game-keys";
+import { GuidanceFrames } from "./guidance";
+import type { FlightScene } from "./scene";
+import { buildScenario, type ScenarioId, type ScenarioOptions } from "./scenarios";
+import { CRASH_MESSAGES, Session } from "./session";
+import { loadSettings, saveSettings } from "./settings";
+import { WorldSync } from "./world-sync";
+
+const STEP = 1 / 60;
+const VIEW_NAMES = { cockpit: "驾驶舱", chase: "尾随", tower: "塔台", flyby: "飞越" };
+
+export class Game {
+    readonly settings = loadSettings();
+    session!: Session;
+    flying = false;
+    paused = false;
+    private manualClock = false;
+    private mapOpen = false;
+    private crashShown = false;
+    private accumulator = 0;
+    private previousTime = 0;
+    private hudTimer = 0;
+    private scenarioId: ScenarioId = "takeoff";
+    private options: ScenarioOptions | null = null;
+    readonly rig = new CameraRig();
+    private readonly keyboard = new Keyboard();
+    private readonly gamepad = new GamepadInput();
+    readonly audio = new GameAudio();
+    readonly hud = new Hud();
+    private readonly map = new MapOverlay();
+    private readonly guidance = new GuidanceFrames();
+    private readonly alerts = new FlightAlerts();
+    private readonly loadingNote = new LoadingNote();
+    private readonly white = element("div", "white");
+    readonly menus: Menus;
+    readonly pointer: PointerInput;
+    private readonly worldSync = new WorldSync();
+    private readonly listener: AudioListenerInfo = { inside: true, distance: 0, recedingSpeed: 0 };
+
+    constructor(
+        canvas: HTMLCanvasElement,
+        root: HTMLElement,
+        private readonly scene: FlightScene,
+        private readonly world: World
+    ) {
+        this.menus = new Menus(this.settings, {
+            start: (id) => this.withAircraft(() => this.startScenario(id)),
+            aircraftChanged: () => this.withAircraft(() => this.showMainMenu()),
+            resume: () => this.setPaused(false),
+            restart: () => this.restart(),
+            quit: () => this.showMainMenu(),
+            settingsChanged: () => this.applySettings(),
+        });
+        root.append(
+            this.white,
+            this.hud.root,
+            this.map.root,
+            this.menus.root,
+            this.loadingNote.root
+        );
+        this.map.setWorld(world.mapCanvas, world.mapExtent);
+        world.scene.add(this.guidance.group);
+        this.pointer = new PointerInput(canvas, {
+            enabled: () => this.flying && !this.paused && this.menus.current === "none",
+            cockpit: () => (this.rig.view === "cockpit" ? this.scene.cockpit : null),
+            camera: this.rig.body,
+            action: (action) => {
+                this.session.applyAction(action);
+                this.audio.click();
+            },
+            look: (dx, dy) => this.rig.drag(dx, dy, this.settings.mouseSensitivity),
+            zoom: (steps) => this.rig.wheel(steps),
+            tooltip: (text, x, y) => this.hud.setTooltip(text, x, y),
+        });
+        this.keyboard.onPress = (code) => pressKey(this, code);
+        this.gamepad.onCommand = (command) => pressPad(this, command);
+        window.addEventListener("resize", () => this.resize());
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden && this.flying && !this.manualClock) this.setPaused(true);
+        });
+        this.resize();
+        this.applySettings();
+        this.showMainMenu();
+        this.scene.renderer.setAnimationLoop((time) => this.frame(time));
+    }
+
+    private applySettings(): void {
+        saveSettings(this.settings);
+        this.audio.setVolume(this.settings.volume);
+        this.guidanceWanted();
+        this.pointer.sensitivity = this.settings.mouseSensitivity;
+        this.pointer.invertPitch = this.settings.invertPitch;
+        this.scene.setQuality(this.settings.quality);
+        // The menu backdrop follows the chosen time of day.
+        if (!this.flying) this.world.setTimeOfDay(this.settings.timeOfDay);
+    }
+
+    private resize(): void {
+        this.rig.resize(window.innerWidth / window.innerHeight);
+        this.scene.resize();
+    }
+
+    private guidanceWanted(): void {
+        if (!this.flying) return;
+        const { setup } = this.session;
+        this.guidance.group.visible =
+            this.settings.guidanceFrames &&
+            (setup.definition.plan === "approach" || setup.definition.plan === "autoland") &&
+            setup.difficulty !== "realistic";
+    }
+
+    /** Shows a short indicator while the models of another aircraft are built. */
+    private withAircraft(action: () => void): void {
+        if (this.scene.has(this.settings.aircraft)) {
+            action();
+            return;
+        }
+        this.loadingNote.during("正在装配飞机…", action);
+    }
+
+    showMainMenu(): void {
+        this.flying = false;
+        this.paused = false;
+        this.manualClock = false;
+        this.options = null;
+        this.load("takeoff", this.currentOptions());
+        this.keyboard.active = false;
+        this.hud.root.hidden = true;
+        this.map.root.hidden = true;
+        this.mapOpen = false;
+        this.guidance.group.visible = false;
+        this.audio.setPaused(true);
+        this.menus.showMain();
+    }
+
+    private currentOptions(): ScenarioOptions {
+        const { difficulty, timeOfDay, weather, aircraft } = this.settings;
+        return { difficulty, timeOfDay, weather: { ...weather }, aircraft };
+    }
+
+    private load(id: ScenarioId, options: ScenarioOptions): void {
+        const setup = buildScenario(id, options);
+        this.world.setTimeOfDay(setup.timeOfDay);
+        if (!this.scene.has(setup.aircraft)) {
+            this.pointer.release();
+            this.scene.setAircraft(setup.aircraft);
+        }
+        const spec = AIRCRAFT_SPECS[setup.aircraft];
+        this.session = new Session(this.world, setup, {
+            onTouchdown: (sinkRate) => this.audio.touchdown(sinkRate),
+            onNotice: (text) => this.hud.showHint(text, 3),
+        });
+        this.rig.setAircraft(spec);
+        this.audio.setAircraft(spec);
+        this.hud.setAircraft(spec);
+        this.alerts.reset(this.session);
+        this.accumulator = 0;
+        this.crashShown = false;
+        this.map.clearTrack();
+    }
+
+    startScenario(id: ScenarioId, overrides: Partial<ScenarioOptions> = {}): void {
+        this.scenarioId = id;
+        this.options = { ...this.currentOptions(), ...overrides };
+        this.load(id, this.options);
+        const { setup } = this.session;
+        this.flying = true;
+        this.manualClock = false;
+        this.pointer.release();
+        this.keyboard.clear();
+        this.rig.reset();
+        this.guidance.place(setup.target, this.session.spec);
+        this.guidanceWanted();
+        this.hud.root.hidden = false;
+        this.hud.setCompact(this.rig.view === "cockpit");
+        const extra = isLight(this.session.spec) ? "" : "　J 起落架　Z 自动驾驶";
+        this.hud.showHint(`P 暂停和操作说明　C 切换视角　M 鼠标驾驶盘　H 平视信息${extra}`, 10);
+        this.setPaused(false);
+        // Drop focus from the menu button so Space brakes instead of clicking it.
+        (document.activeElement as HTMLElement | null)?.blur();
+    }
+
+    restart(): void {
+        this.startScenario(this.scenarioId, this.options ?? {});
+    }
+
+    toggleMap(): void {
+        this.mapOpen = !this.mapOpen;
+        this.map.root.hidden = !this.mapOpen;
+    }
+
+    setView(view: ViewMode): void {
+        this.rig.setView(view);
+        this.hud.setCompact(view === "cockpit");
+        this.hud.setTooltip("");
+        this.hud.showHint(`视角：${VIEW_NAMES[view]}`, 2);
+    }
+
+    setPaused(paused: boolean): void {
+        if (!this.flying) return;
+        this.paused = paused;
+        this.keyboard.active = !paused;
+        this.keyboard.clear();
+        this.pointer.release();
+        this.audio.setPaused(paused);
+        if (!paused) {
+            this.manualClock = false;
+            this.menus.hide();
+            return;
+        }
+        this.hud.setTooltip("");
+        const report = this.session.tracker.delivered ? null : this.session.tracker.report();
+        if (report && this.session.state.onGround) this.showReport();
+        else this.menus.showPause();
+    }
+
+    private showReport(): void {
+        const report = this.session.tracker.report();
+        if (!report) return;
+        this.session.tracker.delivered = true;
+        this.paused = true;
+        this.keyboard.active = false;
+        this.keyboard.clear();
+        this.audio.setPaused(true);
+        this.menus.showLanding(report);
+    }
+
+    /** Advances the simulation without waiting for real time (automated tests). */
+    step(seconds: number): void {
+        if (!this.flying) return;
+        this.manualClock = true;
+        const count = Math.round(seconds / STEP);
+        for (let i = 0; i < count; i++) this.tick();
+        this.present(Math.min(seconds, 0.1), true);
+    }
+
+    private tick(): void {
+        const session = this.session;
+        session.pilot.mouseYoke = this.pointer.yokeEnabled ? this.pointer.yoke : null;
+        session.tick(STEP, this.keyboard, this.gamepad.poll());
+        this.map.record(session.state);
+    }
+
+    private frame(time: number): void {
+        const raw = this.previousTime ? (time - this.previousTime) / 1000 : 0;
+        this.previousTime = time;
+        const delta = Math.min(0.1, Math.max(0, raw));
+        const running = this.flying && !this.paused && !this.manualClock;
+        if (running) {
+            this.accumulator = Math.min(0.25, this.accumulator + delta);
+            while (this.accumulator >= STEP) {
+                this.tick();
+                this.accumulator -= STEP;
+            }
+            this.scene.adapt(raw);
+        }
+        this.present(delta, running || !this.flying);
+    }
+
+    private present(delta: number, animate: boolean): void {
+        const { session, rig, world } = this;
+        const state = session.state;
+        const { weather, target } = session.setup;
+        const step = animate ? delta : 0;
+        this.scene.updateAircraft(state, session.surfaceControls, step);
+        if (this.flying) {
+            const eye = this.scene.cockpit.eyePosition;
+            rig.update(state, eye, target.airport, world.sampler, weather.turbulence, delta);
+        } else {
+            rig.orbit(state.position, delta);
+        }
+        const inside = this.flying && rig.view === "cockpit";
+        if (inside) {
+            this.scene.cockpit.update({
+                spec: session.spec,
+                autoflight: session.autoflight.state,
+                state,
+                controls: session.controls,
+                instruments: session.instruments,
+                navigation: session.navigation,
+                lighting: world.lighting,
+                delta: step,
+                airports: world.airports,
+            });
+        }
+        this.worldSync.update(this.world, this.session, this.rig, step);
+        this.guidance.update(state.position);
+        this.scene.render(rig, this.flying ? rig.view : "menu");
+        this.white.style.opacity = String(world.cloudDensityAt(rig.world.position) * 0.92);
+        if (!this.flying) return;
+
+        this.listener.inside = inside;
+        this.listener.distance = rig.world.position.distanceTo(state.position);
+        this.listener.recedingSpeed = rig.view === "flyby" ? rig.recedingSpeed : 0;
+        const surface = world.sampler.surfaceAt(state.position.x, state.position.z);
+        const braking = Math.max(session.controls.brakeLeft, session.controls.brakeRight);
+        this.audio.update(state, surface, braking, this.listener, delta);
+        if (!this.paused) {
+            this.alerts.update(session, this.audio, this.hud, this.settings.voiceCallouts);
+        }
+        this.updateOverlay(delta);
+        if (!this.paused) this.checkOutcome();
+    }
+
+    private updateOverlay(delta: number): void {
+        const { state, controls, setup, coaching, autoflight, spec } = this.session;
+        this.hud.updateStick(controls, delta);
+        this.hudTimer -= delta;
+        if (this.hudTimer > 0) return;
+        this.hudTimer = 0.08;
+        this.hud.updateData(state, controls, setup.weather);
+        this.hud.setAutoflight(spec.autoflight ? autoflight.state : null);
+        this.hud.setCoach(coaching.message, coaching.warning);
+        if (this.mapOpen) this.map.draw(state, setup.target);
+    }
+
+    private checkOutcome(): void {
+        const { state, tracker } = this.session;
+        if (state.crashed) {
+            if (this.crashShown) return;
+            this.crashShown = true;
+            this.paused = true;
+            this.keyboard.active = false;
+            this.keyboard.clear();
+            this.audio.crash();
+            const message = CRASH_MESSAGES[state.crashed];
+            // Let the impact sound before the audio context is suspended.
+            setTimeout(() => this.crashShown && this.audio.setPaused(true), 1800);
+            this.menus.showCrash(message);
+        } else if (
+            tracker.landed &&
+            !tracker.delivered &&
+            state.onGround &&
+            state.groundSpeed < 10
+        ) {
+            this.showReport();
+        }
+    }
+
+    get controls(): ControlInputs {
+        return this.session.controls;
+    }
+}

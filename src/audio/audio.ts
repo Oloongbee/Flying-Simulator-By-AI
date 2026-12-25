@@ -1,0 +1,154 @@
+/** Sound system facade. Everything is synthesised; starts on the first user gesture. */
+import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
+import type { AircraftSpec, AircraftState, SurfaceKind } from "../core/types";
+import { speak, type Callout } from "./callouts";
+import { EffectSounds } from "./effects";
+import { EngineSound } from "./engine-sound";
+import { chain, createCeiling, createNoiseBuffer, filter, gain, glide } from "./nodes";
+import { SystemSounds } from "./system-sounds";
+import { TurbineSound } from "./turbine-sound";
+
+export interface AudioListenerInfo {
+    inside: boolean;
+    /** Metres from the camera to the aircraft. */
+    distance: number;
+    /** Metres per second, positive while the aircraft recedes (fly-by view only). */
+    recedingSpeed: number;
+}
+
+interface Graph {
+    context: AudioContext;
+    master: GainNode;
+    muffle: BiquadFilterNode;
+    space: GainNode;
+    noise: AudioBuffer;
+    /** Silenced for turbine aircraft. */
+    pistonBus: GainNode;
+    engine: EngineSound;
+    effects: EffectSounds;
+    systems: SystemSounds;
+    turbines: Map<string, TurbineSound>;
+}
+
+export class GameAudio {
+    private graph: Graph | null = null;
+    private volume = 0.8;
+    private paused = false;
+    private spec: AircraftSpec = AIRCRAFT_SPECS.c172;
+
+    constructor() {
+        const start = () => this.start();
+        window.addEventListener("pointerdown", start);
+        window.addEventListener("keydown", start);
+    }
+
+    private start(): void {
+        if (this.graph) {
+            if (!this.paused && this.graph.context.state === "suspended") {
+                void this.graph.context.resume();
+            }
+            return;
+        }
+        if (typeof AudioContext === "undefined") return;
+        const context = new AudioContext();
+        const master = gain(context, this.volume);
+        const compressor = context.createDynamicsCompressor();
+        chain(master, compressor, createCeiling(context), context.destination);
+        const muffle = filter(context, "lowpass", 1600, 0.5);
+        const space = gain(context, 1);
+        chain(muffle, space, master);
+        const noise = createNoiseBuffer(context);
+        const pistonBus = gain(context, 1);
+        pistonBus.connect(muffle);
+        const engine = new EngineSound(context, noise, pistonBus);
+        const effects = new EffectSounds(context, noise, muffle);
+        const systems = new SystemSounds(context, noise, muffle, (level) => effects.thud(level));
+        const turbines = new Map<string, TurbineSound>();
+        this.graph = {
+            context,
+            master,
+            muffle,
+            space,
+            noise,
+            pistonBus,
+            engine,
+            effects,
+            systems,
+            turbines,
+        };
+        this.setAircraft(this.spec);
+    }
+
+    /** Switches the engine voices and the warnings to another aircraft. */
+    setAircraft(spec: AircraftSpec): void {
+        this.spec = spec;
+        const graph = this.graph;
+        if (!graph) return;
+        const { context, muffle, noise, turbines, pistonBus, systems, effects } = graph;
+        const piston = spec.engineKind === "piston";
+        pistonBus.gain.value = piston ? 1 : 0;
+        if (!piston && !turbines.has(spec.id)) {
+            turbines.set(spec.id, new TurbineSound(context, noise, muffle, spec));
+        }
+        for (const [id, sound] of turbines) sound.bus.gain.value = id === spec.id ? 1 : 0;
+        systems.reset();
+        effects.setAircraft(spec);
+    }
+
+    autopilotDisconnect(): void {
+        this.graph?.systems.autopilotDisconnect();
+    }
+
+    callout(callout: Callout, voice: boolean): void {
+        if (voice && speak(callout.speech, this.volume)) return;
+        this.graph?.systems.beep();
+    }
+
+    setVolume(volume: number): void {
+        this.volume = volume;
+        if (this.graph) glide(this.graph.master.gain, volume, this.graph.context);
+    }
+
+    setPaused(paused: boolean): void {
+        this.paused = paused;
+        const context = this.graph?.context;
+        if (!context) return;
+        if (paused) void context.suspend();
+        else void context.resume();
+    }
+
+    update(
+        state: AircraftState,
+        surface: SurfaceKind,
+        braking: number,
+        listener: AudioListenerInfo,
+        delta: number
+    ): void {
+        if (!this.graph || this.paused) return;
+        const { context, muffle, space, engine, effects } = this.graph;
+        const doppler = 340 / (340 + Math.max(-120, Math.min(120, listener.recedingSpeed)));
+        const attenuation = listener.inside ? 1 : 1.3 / (1 + listener.distance / 45);
+        glide(muffle.frequency, listener.inside ? 1500 : 9000, context, 0.1);
+        glide(space.gain, attenuation, context, 0.1);
+        const turbine = this.graph.turbines.get(this.spec.id);
+        if (turbine) {
+            turbine.update(state.engines, doppler, listener.inside);
+            this.graph.systems.update(this.spec, state, delta);
+        } else {
+            engine.update(state.engine, doppler, context.currentTime);
+        }
+        effects.update(state, surface, braking, delta);
+    }
+
+    click(): void {
+        this.graph?.effects.click();
+    }
+
+    touchdown(sinkRate: number): void {
+        this.graph?.effects.chirp(Math.min(1, sinkRate / 500));
+    }
+
+    crash(): void {
+        this.graph?.effects.crash();
+    }
+}

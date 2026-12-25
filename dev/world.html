@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="UTF-8" />
+        <title>世界测试页</title>
+        <style>
+            body {
+                margin: 0;
+                overflow: hidden;
+                background: #000;
+            }
+            canvas {
+                display: block;
+            }
+            #info {
+                position: fixed;
+                left: 8px;
+                top: 8px;
+                color: #fff;
+                font: 12px monospace;
+                text-shadow: 0 0 3px #000;
+                white-space: pre;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="info">加载中</div>
+        <script type="module" src="./world.ts"></script>
+    </body>
+</html>

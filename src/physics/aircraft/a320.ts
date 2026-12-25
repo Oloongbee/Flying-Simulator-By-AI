@@ -1,0 +1,98 @@
+/** Airbus A320: aerodynamic, engine, gear and structure data. */
+import { mirrored, tailPoint, type GearData, type TransportData } from "../transport/data";
+
+const gear: GearData = {
+    noseZ: -11.7,
+    mainZ: 0.94,
+    track: 7.59,
+    height: 3.3,
+    compression: 0.22,
+    wheelRadius: 0.58,
+    brakeFriction: 0.25,
+    steerSlow: 70,
+    steerFast: 4,
+};
+
+export const A320: TransportData = {
+    id: "a320",
+    inertiaMass: 64000,
+    inertiaRoll: 1.3e6,
+    inertiaPitch: 3.0e6,
+    inertiaYaw: 4.1e6,
+    wingArea: 122.6,
+    span: 34.1,
+    chord: 4.19,
+    wingY: -0.6,
+    fuelPerTank: 2000,
+    aero: {
+        liftSlope: 5.6,
+        liftByElevator: 0.2,
+        liftByRate: 5,
+        liftByTrim: 0.06,
+        detents: [
+            detent(0, 0.2, 1.48, 0.019, 0.04, 0.07),
+            detent(10, 0.55, 2.25, 0.036, 0.043, 0.06),
+            detent(15, 0.75, 2.42, 0.046, 0.044, 0.06),
+            detent(20, 0.9, 2.56, 0.056, 0.045, 0.07),
+            detent(35, 1.15, 2.67, 0.075, 0.047, 0.08),
+        ],
+        gearDrag: 0.021,
+        gearMoment: -0.015,
+        spoilerDrag: 0.06,
+        spoilerLift: 0.65,
+        spoilerMoment: 0.02,
+        machCritical: 0.74,
+        momentByAlpha: -1.2,
+        momentByRate: -22,
+        momentByAlphaRate: -4,
+        momentByElevator: -1.3,
+        momentByTrim: 0.45,
+        sideByBeta: -0.9,
+        sideByRudder: 0.2,
+        rollByBeta: -0.13,
+        rollByRollRate: -0.45,
+        rollByYawRate: 0.12,
+        rollByAileron: 0.042,
+        rollByRudder: -0.008,
+        yawByBeta: 0.14,
+        yawByYawRate: -0.3,
+        yawByRollRate: -0.08,
+        yawByRudder: 0.075,
+        yawByAileron: -0.004,
+        elevatorLimitSpeed: 230,
+        rudderLimitSpeed: 130,
+    },
+    engine: { kind: "jet", thrust: 120000, fuelIdle: 100, fuelMaximum: 1350 },
+    enginePositions: [
+        [-5.75, -1.75, -3.2],
+        [5.75, -1.75, -3.2],
+    ],
+    gear,
+    structure: [
+        tailPoint(gear, 14, 11.6),
+        { x: 0, y: 1.3, z: 20.5, reason: "terrain", tolerance: 2.2 },
+        { x: 0, y: -1.7, z: -13, reason: "terrain", tolerance: 2 },
+        { x: 0, y: -0.2, z: -16.7, reason: "terrain", tolerance: 1.5 },
+        { x: 0, y: -1.95, z: 0.5, reason: "terrain", tolerance: 2.5 },
+        ...mirrored(5.75, -2.75, -3.2, "terrain", 1.8),
+        ...mirrored(17.6, -0.2, 4.6, "wingStrike"),
+        ...mirrored(6.2, 1.4, 19.5, "terrain"),
+        { x: 0, y: 2.3, z: -8, reason: "terrain", tolerance: 0 },
+        { x: 0, y: 8.3, z: 18.5, reason: "terrain", tolerance: 0 },
+    ],
+    flapRate: 1.8,
+    gearTime: 8,
+    positiveLoad: 3.75,
+    negativeLoad: -1.5,
+};
+
+function detent(
+    degrees: number,
+    liftAtZero: number,
+    liftMaximum: number,
+    drag: number,
+    inducedFactor: number,
+    momentAtZero: number
+) {
+    return { degrees, liftAtZero, liftMaximum, drag, inducedFactor, momentAtZero };
+}
