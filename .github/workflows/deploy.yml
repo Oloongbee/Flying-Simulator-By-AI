@@ -1,10 +1,9 @@
-# 推送到 main 后自动打包并发布。需要的 Secrets：DEPLOY_HOST、DEPLOY_SSH_KEY、DEPLOY_KNOWN_HOSTS。
+# 打包并发布 main 上的代码。需要的 Secrets：DEPLOY_HOST、DEPLOY_SSH_KEY、DEPLOY_KNOWN_HOSTS。
 
 name: 发布游戏
 
+# 只能手动发布：Actions 页面 → 发布游戏 → Run workflow。
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 env:
