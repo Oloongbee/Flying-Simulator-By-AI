@@ -2,6 +2,7 @@
 import { Group, Vector3 } from "three";
 import { AIRCRAFT_SPECS } from "../../core/aircraft-specs";
 import type { Cockpit } from "../../core/types";
+import { createCabin } from "../cabin";
 import type { CockpitOptions } from "../cockpit-options";
 import { Deck } from "../flightdeck/deck";
 import { createDeckLighting } from "../flightdeck/lighting";
@@ -12,6 +13,7 @@ import { createShell, ShellSpec } from "../flightdeck/shell";
 import { createGlareshieldPanel } from "../a320/cockpit-glareshield";
 import { createSideConsoles } from "../a320/cockpit-sidestick";
 import { box } from "../cockpit/geometry";
+import { A380_CABIN } from "./cabin-plan";
 import { createMainPanel } from "./cockpit-main";
 import { createPedestal } from "./cockpit-pedestal";
 
@@ -36,6 +38,7 @@ const SHELL: ShellSpec = {
     windows: 3,
     frame: 0.072,
     floor: FLOOR,
+    doorway: true,
     roof: 0.86,
     aft: 1.05,
 };
@@ -84,17 +87,19 @@ export function createCockpit(options: CockpitOptions): Cockpit {
     });
     createSeats(deck, FLOOR, eyeOffset);
     createPedals(deck, FLOOR, eyeOffset);
-    createDeckLighting(deck);
+    const lights = createDeckLighting(deck);
     deck.finish();
 
     const group = new Group();
     group.name = "cockpit";
     deck.group.position.set(0, eye.y, eye.z);
-    group.add(deck.group);
+    const { group: interior, cabin } = createCabin(deck, lights, deck.group.position, A380_CABIN);
+    group.add(deck.group, interior);
     return {
         group,
         eyePosition: new Vector3().copy(eye),
         controls: deck.controls,
+        cabin,
         update(update) {
             for (let i = 0; i < deck.updaters.length; i++) deck.updaters[i](update);
         },

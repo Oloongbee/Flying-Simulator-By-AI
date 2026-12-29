@@ -2,6 +2,7 @@
 import { Group, Vector3 } from "three";
 import { AIRCRAFT_SPECS } from "../../core/aircraft-specs";
 import type { Cockpit } from "../../core/types";
+import { createCabin } from "../cabin";
 import type { CockpitOptions } from "../cockpit-options";
 import { box } from "../cockpit/geometry";
 import { Deck } from "../flightdeck/deck";
@@ -11,6 +12,7 @@ import { createPedals, createTillers } from "../flightdeck/pedals";
 import { createSeats } from "../flightdeck/seats";
 import { createShell, ShellSpec } from "../flightdeck/shell";
 import { createGlareshieldPanel } from "./cockpit-glareshield";
+import { B747_CABIN } from "./cabin-plan";
 import { createMainPanel } from "./cockpit-main";
 import { createPedestal } from "./cockpit-pedestal";
 import { createYokes } from "./cockpit-yokes";
@@ -35,6 +37,7 @@ const SHELL: ShellSpec = {
     windows: 3,
     frame: 0.046,
     floor: FLOOR,
+    doorway: true,
     roof: 0.72,
     aft: 0.9,
 };
@@ -89,17 +92,19 @@ export function createCockpit(options: CockpitOptions): Cockpit {
     });
     createSeats(deck, FLOOR, eyeOffset);
     createPedals(deck, FLOOR, eyeOffset);
-    createDeckLighting(deck);
+    const lights = createDeckLighting(deck);
     deck.finish();
 
     const group = new Group();
     group.name = "cockpit";
     deck.group.position.set(0, eye.y, eye.z);
-    group.add(deck.group);
+    const { group: interior, cabin } = createCabin(deck, lights, deck.group.position, B747_CABIN);
+    group.add(deck.group, interior);
     return {
         group,
         eyePosition: new Vector3().copy(eye),
         controls: deck.controls,
+        cabin,
         update(update) {
             for (let i = 0; i < deck.updaters.length; i++) deck.updaters[i](update);
         },

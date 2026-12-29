@@ -1,10 +1,12 @@
 /** Test hook exposed in every build. */
 import type { AircraftState, ControlInputs, ViewMode } from "../core/types";
+import type { Captain } from "./captain";
 import type { Game } from "./game";
 import type { ScenarioId, ScenarioOptions } from "./scenarios";
 
 export interface SimulatorHook {
     readonly state: AircraftState;
+    readonly captain: Captain;
     readonly controls: ControlInputs;
     startScenario(id: ScenarioId, options?: Partial<ScenarioOptions>): void;
     setView(view: ViewMode): void;
@@ -26,6 +28,9 @@ export function exposeHook(game: Game): void {
         },
         get controls() {
             return game.controls;
+        },
+        get captain() {
+            return game.captain;
         },
         startScenario: (id, options) => game.startScenario(id, options),
         setView: (view) => game.setView(view),

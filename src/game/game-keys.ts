@@ -42,7 +42,8 @@ export function pressKey(game: Game, code: string): void {
         game.restart();
     } else if (walking) {
         // The flight controls are out of reach.
-        if (code === "KeyE" && game.captain.nearSeat) game.setView("cockpit");
+        if (code === "KeyE" && game.captain.useSeat()) game.setView("cockpit");
+        else if (code === "KeyX") game.captain.toggleCrouch();
     } else {
         const result = pressFlightKey(game.session, code);
         if (result?.click) game.audio.click();

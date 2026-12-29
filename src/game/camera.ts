@@ -69,8 +69,13 @@ export class CameraRig {
     }
 
     /** Direction of view in the body frame: 0 looks at the nose, positive to the left. */
-    get heading(): number {
-        return this.lookYaw;
+    get gaze(): { yaw: number; pitch: number } {
+        return { yaw: this.lookYaw, pitch: this.lookPitch };
+    }
+
+    faceForward(): void {
+        this.lookYaw = 0;
+        this.lookPitch = HOME_PITCH;
     }
 
     turnHead(angle: number): void {

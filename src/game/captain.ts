@@ -24,13 +24,13 @@ export class Captain {
     get eyePosition(): Vector3 {
         const { walker } = this;
         if (!walker) return this.scene.cockpit.eyePosition;
-        return this.eye.set(walker.position.x, walker.eyeHeight, walker.position.z);
+        return this.eye.set(walker.eye.x, walker.eye.y, walker.eye.z);
     }
 
     /** Leaves the seat; returns the reason when that is not possible. */
     standUp(session: Session): string | null {
         const { cabin } = this.scene.cockpit;
-        if (!cabin) return "目前只有空客 A320 的客舱可以走动";
+        if (!cabin) return "只有空客 A320、A380 和波音 747 的客舱可以走动";
         const reason = stayReason(this.flight(session));
         if (reason) return reason;
         this.walker = new CabinWalker(cabin);
@@ -45,14 +45,36 @@ export class Captain {
         this.scene.setWalker(null);
     }
 
-    get nearSeat(): boolean {
-        return this.walker?.atSeat ?? false;
+    /**
+     * E: gets up from a passenger seat or sits down in the one in view.
+     * Returns true when the captain is back at the pilots' seats and wants to fly.
+     */
+    useSeat(): boolean {
+        const { walker, rig } = this;
+        if (!walker) return false;
+        if (walker.atSeat) return true;
+        if (walker.seat) {
+            walker.getUp();
+            return false;
+        }
+        const seat = walker.seatInView(rig.gaze);
+        if (seat) {
+            walker.sitDown(seat);
+            rig.faceForward();
+        }
+        return false;
+    }
+
+    /** X: crouches or stands up again; does nothing in a seat. */
+    toggleCrouch(): void {
+        const { walker } = this;
+        if (walker && !walker.seat) walker.crouched = !walker.crouched;
     }
 
     tick(delta: number, keys: KeySource): void {
         if (!this.walker) return;
         this.rig.turnHead(turnStep(delta, keys));
-        this.walker.update(delta, keys, this.rig.heading);
+        this.walker.update(delta, keys, this.rig.gaze.yaw);
         this.scene.setWalker(this.walker.position);
     }
 
@@ -60,9 +82,17 @@ export class Captain {
     coaching(session: Session): { message: string; warning: string } {
         const { walker } = this;
         if (!walker) return session.coaching;
-        const back = walker.atSeat ? "按 E 坐回驾驶座" : "按 5 直接回驾驶座";
-        const message = `${walker.placeName}　W S A D 走动，拖动鼠标或按 ← → 转身，${back}`;
+        const message = `${walker.placeName}　${this.advice(walker)}，按 5 回去驾驶`;
         return { message, warning: returnCall(this.flight(session)) || session.coaching.warning };
+    }
+
+    private advice(walker: CabinWalker): string {
+        if (walker.seat) return "拖动鼠标或按 ← → 看四周，按 E 站起来";
+        if (walker.atSeat) return "按 E 坐回驾驶座，W S A D 走动，← → 转身";
+        const seat = walker.seatInView(this.rig.gaze);
+        const pose = walker.crouched ? "X 站起" : "X 蹲下";
+        const sit = seat ? `，按 E 坐到 ${seat.label}` : "";
+        return `W S A D 走动，← → 转身，${pose}${sit}`;
     }
 
     private flight(session: Session): Unattended {

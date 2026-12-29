@@ -2,7 +2,7 @@
 import { Vector3 } from "three";
 import type { AircraftExterior } from "../../core/types.ts";
 import { buildAirliner } from "../airliner/index.ts";
-import type { AirlinerConfig, GearLegSpec } from "../airliner/types.ts";
+import type { AirlinerConfig, BodyStation, GearLegSpec } from "../airliner/types.ts";
 import { paintLivery, paintFin } from "./livery.ts";
 import { buildFences } from "./fences.ts";
 
@@ -25,25 +25,27 @@ const bodyLeg = (side: -1 | 1): GearLegSpec => ({
     axles: [-1.65, 0, 1.65],
 });
 
+// z, half width, top, bottom, height of the widest point
+export const FUSELAGE: BodyStation[] = [
+    [-35.2, 0.05, -0.05, -0.25, -0.15],
+    [-35.0, 0.72, 0.6, -0.85, -0.1],
+    [-34.4, 1.45, 1.35, -1.45, -0.05],
+    [-33.4, 2.17, 2.35, -1.98, 0.1],
+    [-32.0, 2.82, 3.6, -2.4, 0.4],
+    [-30.0, 3.3, 4.7, -2.72, 0.8],
+    [-27.5, 3.52, 5.3, -2.86, 1.05],
+    [-24.0, 3.57, 5.5, -2.9, 1.15],
+    [-10.0, 3.57, 5.5, -2.9, 1.15],
+    [3.0, 3.57, 5.5, -2.9, 1.15],
+    [13.0, 3.57, 5.5, -2.85, 1.15],
+    [19.0, 3.35, 5.45, -2.25, 1.4],
+    [26.0, 2.45, 5.0, -0.6, 2.2],
+    [32.0, 1.35, 4.35, 1.25, 2.85],
+    [37.5, 0.3, 3.55, 2.85, 3.2],
+];
+
 const config: AirlinerConfig = {
-    // z, half width, top, bottom, height of the widest point
-    fuselage: [
-        [-35.2, 0.05, -0.05, -0.25, -0.15],
-        [-35.0, 0.72, 0.6, -0.85, -0.1],
-        [-34.4, 1.45, 1.35, -1.45, -0.05],
-        [-33.4, 2.17, 2.35, -1.98, 0.1],
-        [-32.0, 2.82, 3.6, -2.4, 0.4],
-        [-30.0, 3.3, 4.7, -2.72, 0.8],
-        [-27.5, 3.52, 5.3, -2.86, 1.05],
-        [-24.0, 3.57, 5.5, -2.9, 1.15],
-        [-10.0, 3.57, 5.5, -2.9, 1.15],
-        [3.0, 3.57, 5.5, -2.9, 1.15],
-        [13.0, 3.57, 5.5, -2.85, 1.15],
-        [19.0, 3.35, 5.45, -2.25, 1.4],
-        [26.0, 2.45, 5.0, -0.6, 2.2],
-        [32.0, 1.35, 4.35, 1.25, 2.85],
-        [37.5, 0.3, 3.55, 2.85, 3.2],
-    ],
+    fuselage: FUSELAGE,
     cockpitWindows: [
         [
             [-33.55, 4],

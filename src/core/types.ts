@@ -505,21 +505,31 @@ export interface WalkArea {
     right: number;
     front: number;
     aft: number;
+    /** Height of the floor; stairs rise or fall evenly to `aftFloor` at the aft end. */
+    floor: number;
+    aftFloor?: number;
 }
 
+/** A point on the floor, body frame. */
 export interface FloorPoint {
     x: number;
+    y: number;
     z: number;
+}
+
+export interface PassengerSeat extends FloorPoint {
+    /** Row and letter, e.g. "12A". */
+    label: string;
 }
 
 /** The part of an aircraft behind the pilots that can be walked through. */
 export interface Cabin {
-    /** Height of the floor in the body frame. */
-    floor: number;
     /** Overlapping rectangles that together make up the free floor. */
     areas: WalkArea[];
     /** Where the captain stands after getting up; close to it they can sit down again. */
     seat: FloorPoint;
+    /** Passenger seats nobody sits in. */
+    freeSeats: PassengerSeat[];
     /** Chinese name of the place, e.g. "客舱第 12 排". */
     placeName(point: FloorPoint): string;
     /** Shows the interior around the walker; null hides it while everyone is seated. */

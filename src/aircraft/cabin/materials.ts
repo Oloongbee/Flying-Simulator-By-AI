@@ -6,12 +6,13 @@ import {
     MeshStandardMaterial,
     SRGBColorSpace,
 } from "three";
-import type { DeckMaterials } from "../../flightdeck/materials";
+import type { DeckMaterials } from "../flightdeck/materials";
+import type { CabinColours } from "./plan";
 
 /** Colour of the ceiling lights. */
 const LAMP = new Color(1, 0.9, 0.74);
 
-export function createCabinMaterials(base: DeckMaterials) {
+export function createCabinMaterials(base: DeckMaterials, colours: CabinColours) {
     const lit: MeshStandardMaterial[] = [];
     const tint = (source: MeshStandardMaterial, color: number) => {
         const material = source.clone();
@@ -29,10 +30,10 @@ export function createCabinMaterials(base: DeckMaterials) {
         bin: tint(base.wall, 0xe6e8e7),
         ceiling: tint(base.wall, 0xeceeec),
         unit: tint(base.wall, 0xb9c2c6),
-        carpet: tint(base.carpet, 0x25405a),
+        carpet: tint(base.carpet, colours.carpet),
         vinyl: tint(base.carpet, 0x5c6266),
-        seat: tint(base.carpet, 0x1c4a66),
-        headrest: plain(0x159a98, 0.9),
+        seat: tint(base.carpet, colours.seat),
+        headrest: plain(colours.headrest, 0.9),
         frame: plain(0xf0f1ef, 0.5),
         trim: plain(0x8a9499, 0.5),
         dark: plain(0x23292d, 0.6),
