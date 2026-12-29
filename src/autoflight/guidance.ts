@@ -10,9 +10,12 @@ const GLIDE_SCALE = 0.7;
 /** Feet per minute towards a selected altitude. */
 const RATES = {
     c172: [500, 500],
+    ask21: [500, 500],
+    f16: [4000, 3000],
     kingair350: [2000, 1800],
     a320: [2200, 1800],
     b747: [1800, 1800],
+    a380: [1800, 1800],
 } as const;
 
 const wrap = (angle: number) => ((((angle + 180) % 360) + 360) % 360) - 180;

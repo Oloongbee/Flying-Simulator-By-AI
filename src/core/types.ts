@@ -327,6 +327,8 @@ export type CockpitAction =
     | { kind: "toggleGear" }
     | { kind: "setSpeedBrake"; value: number }
     | { kind: "setReverseThrust"; value: number }
+    /** Glider: starts the winch launch on the ground, drops the cable in the air. */
+    | { kind: "releaseCable" }
     | { kind: "autoflight"; command: AutoflightCommand }
     | { kind: "changeAltimeterSetting"; delta: number }
     | { kind: "changeHeadingBug"; delta: number }
@@ -388,7 +390,7 @@ export type AutoflightCommand =
     | { kind: "changeVerticalSpeed"; delta: number }
     | { kind: "changeSpeed"; delta: number };
 
-export type AircraftId = "c172" | "kingair350" | "a320" | "b747";
+export type AircraftId = "c172" | "ask21" | "kingair350" | "f16" | "a320" | "b747" | "a380";
 /** Ordered from small to large. */
 export type AircraftClass = "light" | "turboprop" | "narrowBody" | "wideBody";
 
@@ -405,12 +407,17 @@ export interface FlapDetent {
 export interface AircraftSpec {
     id: AircraftId;
     aircraftClass: AircraftClass;
+    /** Chinese kind of aircraft on the selection card, e.g. "窄体客机". */
+    category: string;
     /** Chinese name, e.g. "空客 A320". */
     name: string;
     /** One sentence in Chinese for the selection screen. */
     summary: string;
-    engineKind: "piston" | "turboprop" | "turbofan";
+    /** "none": a glider; its `state.engines` holds one engine that never runs. */
+    engineKind: "piston" | "turboprop" | "turbofan" | "none";
     engineCount: number;
+    /** Throttle position above which the afterburner lights; null without one. */
+    afterburner: number | null;
     /** Metres. */
     wingSpan: number;
     length: number;
@@ -424,9 +431,9 @@ export interface AircraftSpec {
     reverseThrust: boolean;
     /** Autopilot, autothrottle and flight director installed. */
     autoflight: boolean;
-    /** Side stick with normal-law flight control computers. */
-    flyByWire: boolean;
-    steering: "yoke" | "sideStick";
+    /** Flight control computers: airliner normal law, or fighter load factor and roll rate law. */
+    flyByWire: false | "airliner" | "fighter";
+    steering: "yoke" | "sideStick" | "centreStick";
     /** Pilot eye in the body frame. */
     eyePosition: Vector3;
     /** Far plane needed by the cockpit scene, metres. */

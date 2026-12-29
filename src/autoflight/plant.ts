@@ -1,7 +1,9 @@
 /** Control effectiveness estimated from the airframe data, so that gains follow speed and type. */
 import type { AircraftSpec, AircraftState } from "../core/types";
 import { A320 } from "../physics/aircraft/a320";
+import { A380 } from "../physics/aircraft/a380";
 import { B747 } from "../physics/aircraft/b747";
+import { F16 } from "../physics/aircraft/f16";
 import { KING_AIR_350 } from "../physics/aircraft/kingair350";
 import type { TransportData } from "../physics/transport/data";
 
@@ -20,6 +22,8 @@ export const approach = (value: number, target: number, step: number) =>
 const DATA: Partial<Record<AircraftSpec["id"], TransportData>> = {
     a320: A320,
     b747: B747,
+    a380: A380,
+    f16: F16,
     kingair350: KING_AIR_350,
 };
 

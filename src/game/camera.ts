@@ -157,7 +157,9 @@ export class CameraRig {
         const blend = 1 - Math.exp(-delta * 8);
         this.bob += ((1 - state.loadFactor) * 0.022 - this.bob) * blend;
         const rolling = state.onGround ? Math.min(1, state.groundSpeed / 45) * 0.35 : turbulence;
-        const shake = (state.buffet * 1.2 + rolling * 0.3) * 0.006 * this.distances.shake;
+        // Hard turns shake the airframe a little as well.
+        const strain = Math.max(0, state.loadFactor - 5) * 0.12;
+        const shake = (state.buffet * 1.2 + rolling * 0.3 + strain) * 0.006 * this.distances.shake;
         const time = this.shakeTime;
         this.body.position.set(
             eye.x + Math.sin(time * 47) * shake,

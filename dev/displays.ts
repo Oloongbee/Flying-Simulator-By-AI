@@ -22,9 +22,12 @@ const query = new URLSearchParams(location.search);
 const param = (name: string, fallback: number) => Number(query.get(name) ?? fallback);
 const styles: Record<AircraftId, DisplayStyle> = {
     c172: "proline",
+    ask21: "proline",
+    f16: "airbus",
     kingair350: "proline",
     a320: "airbus",
     b747: "boeing",
+    a380: "airbus",
 };
 const requested = query.get("style") as DisplayStyle | null;
 const fallbackAircraft =

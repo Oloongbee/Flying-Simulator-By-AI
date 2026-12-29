@@ -7,6 +7,8 @@ export interface QuadrantSpec {
     pivot: [number, number, number];
     /** Lateral position of every lever. */
     offsets: number[];
+    /** Levers that carry a reverser lever; all of them when omitted. */
+    reverserOffsets?: number[];
     length: number;
     /** Lever angles at idle (aft, positive) and full thrust. */
     idle: number;
@@ -38,7 +40,7 @@ export function createThrustQuadrant(deck: Deck, spec: QuadrantSpec): void {
     const reversers = deck.moving(
         [0, length - 0.012, -0.022],
         (batch) => {
-            for (const x of offsets) {
+            for (const x of spec.reverserOffsets ?? offsets) {
                 batch.add(
                     box(0.01, 0.012, 0.055),
                     materials.metal,

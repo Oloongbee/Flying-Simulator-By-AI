@@ -20,7 +20,7 @@ export function startControls(setup: ScenarioSetup, airThrottle = 0): ControlInp
         // Turbine engines have no mixture knob to set.
         mixture: running || spec.engineKind !== "piston" ? 1 : 0,
         ignition: running ? "both" : "off",
-        parkingBrake: start.kind === "ground",
+        parkingBrake: start.kind === "ground" && spec.engineKind !== "none",
         throttle: start.kind === "air" ? airThrottle : 0,
         flapLever: start.kind === "air" ? start.flaps : running ? spec.flaps.takeoff : 0,
         gearDown: start.kind === "air" ? start.gearDown : true,

@@ -48,7 +48,9 @@ describe("scenario availability", () => {
     it("offers autoland to jets only", () => {
         const has = (id: (typeof AIRCRAFT_ORDER)[number]) =>
             scenariosFor(id).some((scenario) => scenario.id === "autoland");
-        expect(AIRCRAFT_ORDER.filter(has)).toEqual(["a320", "b747"]);
+        expect(has("f16")).toBe(true);
+        const airliners = AIRCRAFT_ORDER.filter((id) => id !== "f16" && has(id));
+        expect(airliners).toEqual(["a320", "b747", "a380"]);
         expect(scenariosFor("c172")).toHaveLength(8);
     });
 

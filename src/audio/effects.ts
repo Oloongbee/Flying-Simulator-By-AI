@@ -9,6 +9,8 @@ export class EffectSounds {
     private readonly rumbleFilter: BiquadFilterNode;
     private readonly rumbleGain: GainNode;
     private readonly squealGain: GainNode;
+    private readonly hissGain: GainNode;
+    private glider = false;
     private readonly flapGain: GainNode;
     private readonly horn: OscillatorNode;
     private readonly hornGain: GainNode;
@@ -32,6 +34,10 @@ export class EffectSounds {
         this.rumbleGain = gain(context);
         chain(loopNoise(context, noise), this.rumbleFilter, this.rumbleGain, output);
 
+        this.hissGain = gain(context);
+        const hiss = filter(context, "highpass", 1800, 0.7);
+        chain(loopNoise(context, noise), hiss, this.hissGain, output);
+
         this.squealGain = gain(context);
         chain(oscillator(context, "sine", 2350), this.squealGain, output);
 
@@ -50,7 +56,10 @@ export class EffectSounds {
 
     setAircraft(spec: AircraftSpec): void {
         const light = spec.id === AIRCRAFT_SPECS.c172.id;
-        this.windReference = light ? 120 : spec.speeds.neverExceed * 0.95;
+        this.glider = spec.engineKind === "none";
+        // Without an engine the airflow is what the pilot hears.
+        const reference = this.glider ? 85 : spec.speeds.neverExceed * 0.95;
+        this.windReference = light ? 120 : reference;
         this.heavy = light ? 0 : Math.min(1, spec.typicalMass / 100000);
         // Larger aircraft have a stick shaker instead of the reed horn.
         this.shaker = !light;
@@ -63,7 +72,11 @@ export class EffectSounds {
         glide(this.windGain.gain, speed * speed * 0.5 + state.buffet * 0.15, context, 0.1);
         glide(this.windFilter.frequency, 250 + speed * 900, context, 0.1);
 
-        const roll = state.onGround ? Math.min(1, state.groundSpeed / 50) : 0;
+        const brakes = this.glider ? state.spoilerPosition * Math.min(1.5, speed) : 0;
+        glide(this.hissGain.gain, brakes * 0.14, context, 0.1);
+
+        const rollSpeed = this.glider ? 25 : 50;
+        const roll = state.onGround ? Math.min(1, state.groundSpeed / rollSpeed) : 0;
         const rough = surface === "runway" || surface === "taxiway" ? 1 : 2.4;
         const buffet = state.buffet * 0.5;
         glide(this.rumbleGain.gain, roll * 0.9 * rough + buffet, context);

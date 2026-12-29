@@ -3,6 +3,7 @@ import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
 import type { AircraftId, AircraftSpec } from "../core/types";
 import { isJet, isLight } from "./aircraft-profile";
 import type { CoachPlan } from "./coach";
+import { GLIDER_EMERGENCIES, GLIDER_SCENARIOS } from "./glider-scenarios";
 
 export type ScenarioId =
     | "takeoff"
@@ -15,7 +16,11 @@ export type ScenarioId =
     | "nightLanding"
     | "autoland"
     | "engineFailure"
-    | "lowVisibility";
+    | "lowVisibility"
+    | "winch"
+    | "thermal"
+    | "cableBreak"
+    | "aerobatics";
 
 export interface ScenarioDefinition {
     id: ScenarioId;
@@ -77,6 +82,10 @@ function transportScenarios(spec: AircraftSpec): ScenarioDefinition[] {
         "autoland"
     );
     list.splice(3, 0, autoland);
+    if (spec.flyByWire === "fighter") {
+        const summary = "10000 英尺、450 节：筋斗、横滚、殷麦曼。";
+        list.push(define("aerobatics", "特技飞行", summary, "free"));
+    }
     return list;
 }
 
@@ -84,6 +93,7 @@ const catalog = new Map<AircraftId, ScenarioDefinition[]>();
 
 export function scenariosFor(aircraft: AircraftId): ScenarioDefinition[] {
     const spec = AIRCRAFT_SPECS[aircraft];
+    if (spec.engineKind === "none") return GLIDER_SCENARIOS;
     if (isLight(spec)) return SCENARIOS;
     let list = catalog.get(aircraft);
     if (!list) catalog.set(aircraft, (list = transportScenarios(spec)));
@@ -98,7 +108,8 @@ export const EMERGENCIES: ScenarioDefinition[] = [
 
 /** Everything on the main menu: the routine flights and then the emergencies. */
 export function menuScenarios(aircraft: AircraftId): ScenarioDefinition[] {
-    return [...scenariosFor(aircraft), ...EMERGENCIES];
+    const glider = AIRCRAFT_SPECS[aircraft].engineKind === "none";
+    return [...scenariosFor(aircraft), ...(glider ? GLIDER_EMERGENCIES : EMERGENCIES)];
 }
 
 export function findScenario(id: string, aircraft: AircraftId = "c172"): ScenarioDefinition {

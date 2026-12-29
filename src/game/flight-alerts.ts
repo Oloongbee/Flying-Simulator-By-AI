@@ -32,7 +32,7 @@ export class FlightAlerts {
             hud.showHint(isLight(session.spec) ? "发动机停车" : `${number} 号发动机停车`, 5);
         }
         this.failed = failed;
-        if (isLight(session.spec)) return;
+        if (isLight(session.spec) || session.glider) return;
         const { state, controls } = session;
         const callout = this.callouts.update(
             state.heightAboveGround * FEET_PER_METRE,

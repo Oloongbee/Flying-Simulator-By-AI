@@ -24,6 +24,8 @@ const FIELDS = [
     ["trim", "配平", false],
     ["brake", "刹车", true],
     ["wind", "风 度/节", false],
+    ["load", "过载 g · 最大", true],
+    ["mach", "马赫数", true],
 ] as const;
 
 type FieldId = (typeof FIELDS)[number][0];
@@ -43,6 +45,7 @@ export class Hud {
     private readonly stick: HTMLElement;
     private readonly hint = element("div", "hint");
     private hintTimer = 0;
+    private highestLoad = 1;
     private spec: AircraftSpec = AIRCRAFT_SPECS.c172;
     private readonly labels = new Map<FieldId, HTMLElement>();
     private readonly autoflight = element("div", "autoflight");
@@ -73,11 +76,21 @@ export class Hud {
 
     setAircraft(spec: AircraftSpec): void {
         this.spec = spec;
-        const power = { piston: "转速", turboprop: "扭矩", turbofan: "N1" }[spec.engineKind];
+        const power = { piston: "转速", turboprop: "扭矩", turbofan: "N1", none: "无" }[
+            spec.engineKind
+        ];
         this.labels.get("power")!.textContent = `油门 · ${power}`;
         this.labels.get("flaps")!.textContent = spec.id === "c172" ? "襟翼 度" : "襟翼";
+        const glider = spec.engineKind === "none";
+        this.values.get("power")!.parentElement!.hidden = glider;
+        this.values.get("flaps")!.parentElement!.hidden = glider;
+        this.labels.get("vertical")!.textContent = glider ? "升降 米/秒" : "升降 英尺/分";
         this.values.get("gear")!.parentElement!.hidden = !spec.retractableGear;
         this.values.get("spoiler")!.parentElement!.hidden = !spec.speedBrake;
+        const fighter = spec.flyByWire === "fighter";
+        this.values.get("load")!.parentElement!.hidden = !fighter;
+        this.values.get("mach")!.parentElement!.hidden = !fighter;
+        this.highestLoad = 1;
         this.autoflight.hidden = true;
     }
 
@@ -128,13 +141,24 @@ export class Hud {
         }
     }
 
-    updateData(state: AircraftState, controls: ControlInputs, wind: WeatherSettings): void {
+    updateData(
+        state: AircraftState,
+        controls: ControlInputs,
+        wind: WeatherSettings,
+        vario?: number
+    ): void {
         const set = (id: FieldId, text: string) => setText(this.values.get(id)!, text);
         const round = (value: number, step = 1) => String(Math.round(value / step) * step || 0);
         set("speed", round(state.indicatedAirspeed));
+        if (this.spec.flyByWire === "fighter") {
+            this.highestLoad = Math.max(this.highestLoad, state.loadFactor);
+            set("load", `${state.loadFactor.toFixed(1)} · ${this.highestLoad.toFixed(1)}`);
+            set("mach", state.mach.toFixed(2));
+        }
         set("altitude", round(state.altitude * 3.28084, 10));
         set("height", round(Math.max(0, state.heightAboveGround) * 3.28084));
-        set("vertical", round(state.verticalSpeed, 50));
+        if (this.spec.engineKind !== "none") set("vertical", round(state.verticalSpeed, 50));
+        else set("vertical", `${(vario ?? 0) > 0.05 ? "+" : ""}${(vario ?? 0).toFixed(1)}`);
         set("heading", String(Math.round(state.heading) % 360 || 360).padStart(3, "0"));
         set("power", powerField(this.spec, state, controls));
         set("flaps", flapField(this.spec, state, controls));

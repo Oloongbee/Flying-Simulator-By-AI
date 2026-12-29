@@ -1,5 +1,6 @@
 /** Everything out of the ordinary in one flight: failure, decision height, go-around. */
 import type { AircraftSpec, AircraftState } from "../core/types";
+import { Aerobatics } from "./aerobatics";
 import { GoAroundAssessment, TakeoffAssessment } from "./assessment";
 import type { CoachPhase } from "./coach";
 import type { EmergencyView } from "./coach-emergency";
@@ -22,6 +23,7 @@ export class Incident {
     readonly decision: DecisionMonitor | null;
     private readonly goAroundWatch: GoAroundAssessment;
     private readonly takeoff: TakeoffAssessment;
+    readonly aerobatics: Aerobatics | null;
     private pending: Report | null = null;
     private onFinal = false;
     private wentAround = false;
@@ -37,6 +39,7 @@ export class Incident {
             : null;
         this.goAroundWatch = new GoAroundAssessment(spec);
         this.takeoff = new TakeoffAssessment(spec, departure);
+        this.aerobatics = definition.id === "aerobatics" ? new Aerobatics() : null;
     }
 
     get goingAround(): boolean {
@@ -75,7 +78,7 @@ export class Incident {
         if (state.onGround) this.onFinal = false;
         const around = this.goAroundWatch.update(state, this.setup.target.airport.elevation);
         const departed = this.failure && this.takeoff.update(state, throttle, this.failure);
-        this.pending = around || departed || this.pending;
+        this.pending = around || departed || this.aerobatics?.update(state) || this.pending;
     }
 
     /** A finished rejected take-off, continued take-off or go-around, handed out once. */
@@ -91,6 +94,7 @@ export class Incident {
             inSightAtDecision: strict ? (this.decision?.inSightAtDecision ?? null) : null,
             enginesOut: state.engines.every((engine) => engine.failed),
             glideSpeed: this.spec.speeds.glide,
+            deadStick: this.spec.flyByWire === "fighter",
         });
     }
 
@@ -107,6 +111,7 @@ export class Incident {
             sight: this.decision?.stage ?? null,
             goingAround: this.goingAround,
             wentAround: this.wentAround,
+            aerobatics: this.aerobatics?.message(state),
         };
     }
 }

@@ -7,6 +7,7 @@ import { FEET_PER_METRE, headingDifference, runwayCoordinates, type RunwayTarget
 
 export class TakeoffAssessment {
     private reaction: number | null = null;
+    private throttleAtFailure: number | null = null;
     private highest = 0;
     private offset = 0;
     private headingError = 0;
@@ -27,7 +28,11 @@ export class TakeoffAssessment {
         const speed = state.indicatedAirspeed;
         this.highest = Math.max(this.highest, speed);
         this.offset = Math.max(this.offset, Math.abs(cross));
-        if (this.reaction === null && throttle < 0.1) this.reaction = state.time - record.time;
+        this.throttleAtFailure ??= throttle;
+        // The lever takes seconds to travel by key; what counts is when the pilot starts moving it.
+        if (this.reaction === null && throttle < this.throttleAtFailure - 0.1) {
+            this.reaction = state.time - record.time;
+        }
         if (state.heightAboveGround > 10) this.airborne = true;
         if (this.airborne) {
             const error = Math.abs(headingDifference(end.heading, state.heading));
@@ -48,7 +53,8 @@ export class TakeoffAssessment {
         }
         const height = (state.position.y - airport.elevation) * FEET_PER_METRE;
         // The single-engine Cessna only glides: it gets the landing card instead.
-        if (!isLight(this.spec) && this.airborne && height >= 1000) {
+        const multiEngine = this.spec.engineCount > 1;
+        if (multiEngine && this.airborne && height >= 1000) {
             this.done = true;
             return continuedCard({
                 headingError: this.headingError,

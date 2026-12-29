@@ -22,6 +22,8 @@ export function powerField(spec: AircraftSpec, state: AircraftState, controls: C
         reverser = Math.max(reverser, engine.reverser);
     }
     const value = `${Math.round(total / Math.max(1, working))}%${failed}`;
+    // Only a burning afterburner drinks this much.
+    if (spec.afterburner !== null && state.engine.fuelFlow > 2500) return `加力 · ${value}`;
     return reverser > 0.1 || controls.reverseThrust > 0.1
         ? `反推 · ${value}`
         : `${lever} · ${value}`;

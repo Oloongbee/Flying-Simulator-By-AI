@@ -19,11 +19,22 @@ export interface AeroData {
     detents: Detent[];
     gearDrag: number;
     gearMoment: number;
+    /** Lift added with the gear down by flaps that move themselves. */
+    gearLift?: number;
     spoilerDrag: number;
     spoilerLift: number;
     spoilerMoment: number;
     /** Mach number where compressibility drag starts to rise. */
     machCritical: number;
+    /**
+     * Transonic drag of a supersonic aircraft: rises from `machCritical` to `peak` at `peakMach`
+     * and falls to `endShare` of it at `endMach`. Without it the airliner drag rise applies.
+     */
+    waveDrag?: { peak: number; peakMach: number; endMach: number; endShare: number };
+    /** Loss of maximum lift per unit of Mach above 0.3 (airliners 0.7). */
+    machLiftLoss?: number;
+    /** Share of the maximum lift at which the stall warning starts (0.9). */
+    warningFraction?: number;
     momentByAlpha: number;
     momentByRate: number;
     momentByAlphaRate: number;
@@ -56,6 +67,12 @@ export interface JetData {
     /** US gallons per hour per engine. */
     fuelIdle: number;
     fuelMaximum: number;
+    /** Faster spool than an airliner fan. */
+    response?: number;
+    /** [a, b] of the thrust factor 1 - a M + b M². */
+    lapse?: [number, number];
+    /** Afterburner: lever position `from` gives full dry thrust, 1 gives `thrust`. */
+    reheat?: { thrust: number; from: number; fuel: number; lapse: [number, number] };
 }
 
 export interface TurbopropData {
@@ -109,6 +126,8 @@ export interface TransportData {
     engine: JetData | TurbopropData;
     /** Body positions of the engines, left to right. */
     enginePositions: [number, number, number][];
+    /** Indices of the engines with a thrust reverser; all of them when omitted. */
+    reverserEngines?: number[];
     gear: GearData;
     structure: StructurePoint[];
     /** Degrees per second of the flap drive. */

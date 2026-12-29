@@ -4,8 +4,9 @@ import { pathAngle } from "./inner-loops";
 import { approach, clamp } from "./plant";
 
 /** Lowest speed the automation accepts with this flap lever, knots. */
-export function minimumSpeed(spec: AircraftSpec, flapLever: number): number {
+export function minimumSpeed(spec: AircraftSpec, flapLever: number, gearDown = false): number {
     const { minimumClean, final } = spec.speeds;
+    if (spec.flyByWire === "fighter" && gearDown) return final - 5;
     if (flapLever <= 0) return minimumClean * 0.9;
     const share = Math.min(1, flapLever / spec.flaps.landing);
     if (share >= 1) return final - 5;
@@ -62,7 +63,7 @@ export class Autothrottle {
         }
         const target = clamp(
             selected,
-            Math.min(highest, minimumSpeed(spec, controls.flapLever)),
+            Math.min(highest, minimumSpeed(spec, controls.flapLever, controls.gearDown)),
             highest
         );
         const previous = this.speed;
@@ -72,10 +73,12 @@ export class Autothrottle {
         const error = target - this.speed;
         const forward = this.pathThrottle(aircraft);
         const wanted = this.integral + forward + 0.035 * error - 0.12 * this.acceleration;
-        const winding = (wanted > 1 && error > 0) || (wanted < 0 && error < 0);
+        const winding =
+            (wanted > (spec.afterburner ?? 1) && error > 0) || (wanted < 0 && error < 0);
         // Not while the speed is already closing on the target, or slowing down would undershoot.
         const closing = Math.abs(error) > 3 && this.acceleration * Math.sign(error) > 0.3;
         if (!winding && !closing) this.integral += 0.006 * clamp(error, -10, 10) * delta;
-        controls.throttle = approach(controls.throttle, clamp(wanted, 0, 1), 0.3 * delta);
+        const most = spec.afterburner ?? 1;
+        controls.throttle = approach(controls.throttle, clamp(wanted, 0, most), 0.3 * delta);
     }
 }

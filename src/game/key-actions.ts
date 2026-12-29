@@ -18,8 +18,31 @@ function flapMessage(spec: AircraftSpec, degrees: number): string | undefined {
     return maximumSpeed ? `襟翼 ${label}（限速 ${maximumSpeed} 节）` : `襟翼 ${label}`;
 }
 
+/** A glider has no engine, flaps, gear or autopilot: their keys stay quiet. */
+function gliderKey(session: Session, code: string): KeyResult {
+    const { pilot } = session;
+    switch (code) {
+        case "Enter": {
+            const message = session.pressLaunch();
+            return message ? done(message) : { click: false };
+        }
+        case "KeyU":
+        case "KeyF":
+        case "KeyR": {
+            const step = code === "KeyR" ? -1 : 1;
+            return done(pilot.stepAirBrake(step, code === "KeyU"));
+        }
+        case "KeyL":
+            pilot.apply({ kind: "toggleSwitch", name: "landingLight" });
+            return done();
+        default:
+            return { click: false };
+    }
+}
+
 export function pressFlightKey(session: Session, code: string): KeyResult | null {
     const { pilot, spec } = session;
+    if (session.glider) return gliderKey(session, code);
     switch (code) {
         case "KeyF":
         case "KeyR":

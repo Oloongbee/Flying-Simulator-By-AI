@@ -68,8 +68,10 @@ export class TransportAirframe implements Airframe {
     constructor(private readonly data: TransportData) {
         this.spec = AIRCRAFT_SPECS[data.id];
         const engine = data.engine;
-        this.powerPlants = data.enginePositions.map(() =>
-            engine.kind === "jet" ? new JetEngine(engine) : new TurbopropEngine(engine)
+        this.powerPlants = data.enginePositions.map((_, index) =>
+            engine.kind === "jet"
+                ? new JetEngine(engine, data.reverserEngines?.includes(index) ?? true)
+                : new TurbopropEngine(engine)
         );
         this.engines = this.powerPlants.map((plant) => plant.state);
         this.gustOffset = 0.3 * data.span;

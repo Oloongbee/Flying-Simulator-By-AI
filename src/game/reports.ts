@@ -46,6 +46,8 @@ export interface LandingContext {
     enginesOut: boolean;
     /** Knots; a forced landing slower than this is not too fast. */
     glideSpeed: number;
+    /** A jet without its engine is judged as a forced landing even on the runway. */
+    deadStick?: boolean;
 }
 
 const rescore = (report: LandingReport, change: number, advice: string): LandingReport => {
@@ -71,6 +73,11 @@ export function adjustLanding(report: LandingReport, context: LandingContext): R
     if (context.enginesOut && !result.onRunway) {
         title = "迫降评分";
         result = forcedLanding(result, context.glideSpeed);
+    } else if (context.enginesOut && context.deadStick) {
+        title = "无动力着陆评分";
+        const { runwayName } = result;
+        const advice = "发动机停车后滑回跑道落地，处置正确。注意接地不要太重。";
+        result = { ...forcedLanding(result, context.glideSpeed), runwayName, advice };
     }
     if (context.inSightAtDecision === false) {
         const advice = "扣 30 分：决断高度 200 英尺时看不见跑道，应当立即复飞（按 O）。";
@@ -88,7 +95,7 @@ export function adjustLanding(report: LandingReport, context: LandingContext): R
 export interface RejectData {
     failureSpeed: number;
     decisionSpeed: number | null;
-    /** Seconds from the failure to a closed throttle; null when never closed. */
+    /** Seconds from the failure until the throttle moves back; null when it never did. */
     reaction: number | null;
     highestSpeed: number;
     offset: number;

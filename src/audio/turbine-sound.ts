@@ -18,6 +18,7 @@ export class TurbineSound {
     private readonly hissGain: GainNode;
     private readonly reverseGain: GainNode;
     private readonly jet: boolean;
+    private readonly reheatGain: GainNode | null = null;
     readonly bus: GainNode;
 
     /** `inside` passes through the cabin filter, `output` is the unmuffled bus. */
@@ -56,6 +57,11 @@ export class TurbineSound {
         this.reverseGain = gain(context);
         const roar = filter(context, "bandpass", 420, 0.6);
         chain(loopNoise(context, noise), roar, this.reverseGain, this.bus);
+        if (spec.afterburner !== null) {
+            this.reheatGain = gain(context);
+            const crackle = filter(context, "lowpass", 650, 1.2);
+            chain(loopNoise(context, noise), crackle, this.reheatGain, this.bus);
+        }
     }
 
     update(engines: EngineState[], doppler: number, inside: boolean): void {
@@ -79,6 +85,11 @@ export class TurbineSound {
         glide(this.hissGain.gain, hiss, context, 0.15);
         glide(this.hissFilter.frequency, (1200 + power * 2600) * doppler, context, 0.15);
         glide(this.reverseGain.gain, Math.min(0.7, reverser * 1.1), context, 0.2);
+        if (this.reheatGain) {
+            // Fuel flow above full dry power is what the afterburner burns.
+            const flame = Math.max(0, Math.min(1, ((engines[0]?.fuelFlow ?? 0) - 2000) / 5000));
+            glide(this.reheatGain.gain, flame * (inside ? 0.7 : 1.2), context, 0.25);
+        }
     }
 
     /** Fan whine following N1, with the buzz-saw of a supersonic fan tip near take-off power. */

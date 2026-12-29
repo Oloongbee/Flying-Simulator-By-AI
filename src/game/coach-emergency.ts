@@ -3,6 +3,7 @@ import type { AircraftSpec } from "../core/types";
 import { cleanSpeed, isLight } from "./aircraft-profile";
 import type { CoachInput, CoachOutput } from "./coach";
 import type { SightStage } from "./decision";
+import { fighterGlide, isFighter } from "./coach-fighter";
 import { decisionSpeed } from "./failures";
 
 export interface EmergencyView {
@@ -19,6 +20,8 @@ export interface EmergencyView {
     goingAround: boolean;
     /** A go-around was flown and no new final approach has begun. */
     wentAround: boolean;
+    /** The coach line of the aerobatics scenario. */
+    aerobatics?: string;
 }
 
 type Failure = NonNullable<EmergencyView["failure"]>;
@@ -30,7 +33,7 @@ const SIGHT_CALLS: Record<SightStage, string> = {
 };
 
 /** Base warnings that stay more urgent than anything here. */
-const URGENT = /^(失速|下沉率|机尾)/;
+const URGENT = /^(失速|下沉率|机尾|迎角)/;
 
 function gliding(input: CoachInput, failure: Failure): [string, string] {
     if (input.onGround) {
@@ -86,7 +89,8 @@ function goAroundCall(spec: AircraftSpec, input: CoachInput): string {
         return `复飞：油门加满，保持 ${speeds.initialClimb} 节爬升`;
     }
     const pitch = input.autopilot ? "" : `，抬头约 ${attitudes.climb} 度`;
-    if (lever >= flaps.landing - 0.5) return `复飞：襟翼收一档（R）${pitch}`;
+    if (spec.flapDetents.length > 1 && lever >= flaps.landing - 0.5)
+        return `复飞：襟翼收一档（R）${pitch}`;
     if (input.gearDown && input.verticalSpeed > 100) return "正爬升率：收起落架（J）";
     return `复飞：保持方向爬升，速度 ${speeds.initialClimb} 节${pitch}`;
 }
@@ -99,11 +103,22 @@ export function emergencyCoach(
     const view = input.emergency;
     if (!view) return base;
     let { message, warning } = base;
+    if (view.aerobatics && !input.onGround) return { ...base, message: view.aerobatics };
     const override = (next: string) => {
         if (!URGENT.test(base.warning)) warning = next;
     };
     if (view.failure) {
-        if (isLight(spec)) {
+        if (isFighter(spec)) {
+            message = fighterGlide(spec, input, view.failure.reject);
+            override(
+                input.onGround
+                    ? "发动机停车"
+                    : input.fieldHeightFeet < 1000 &&
+                        input.indicatedAirspeed < spec.speeds.final + 20
+                      ? "发动机停车：机头放低保持速度"
+                      : "发动机停车"
+            );
+        } else if (isLight(spec)) {
             const [text, alarm] = gliding(input, view.failure);
             message = text;
             override(alarm);

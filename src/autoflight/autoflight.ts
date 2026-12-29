@@ -255,6 +255,13 @@ export class Autoflight {
 
     /** Follows the flap lever down to the final approach speed. */
     private approachSpeed(controls: ControlInputs, aircraft: AircraftState): void {
+        // Without a flap lever the gear decides the approach speed.
+        if (this.spec.flyByWire === "fighter") {
+            const { base, final } = this.spec.speeds;
+            const speed = controls.gearDown ? final : Math.min(base, this.state.targetSpeed);
+            this.state.targetSpeed = Math.round(speed);
+            return;
+        }
         const flaps = controls.flapLever;
         if (flaps === this.approachFlaps) return;
         const extending = flaps > (this.approachFlaps ?? 0);
@@ -280,7 +287,9 @@ export class Autoflight {
         const { path } = this.guidance.demand;
         const margin = this.around ? 0 : 3;
         const shortfall =
-            minimumSpeed(this.spec, controls.flapLever) - margin - aircraft.indicatedAirspeed;
+            minimumSpeed(this.spec, controls.flapLever, controls.gearDown) -
+            margin -
+            aircraft.indicatedAirspeed;
         if (shortfall <= 0 || this.guidance.flaring) return path;
         const lower = pathAngle(aircraft) - 0.004 * shortfall;
         // Close to the ground on one engine a go-around keeps climbing gently and gains speed.
@@ -298,19 +307,29 @@ export class Autoflight {
         const path = this.protectedPath(controls, aircraft);
         const speed = plant.speed;
         const brisk = this.guidance.flaring || this.fullThrust;
-        const limit = ((brisk ? 0.15 : 0.08) * GRAVITY) / speed;
+        const steady = this.spec.flyByWire === "fighter" ? 0.25 : 0.08;
+        const limit = ((brisk ? Math.max(0.15, steady) : steady) * GRAVITY) / speed;
         const pathRate = clamp(demand.gain * (path - pathAngle(aircraft)), -limit, limit);
         let elevator: number;
         if (ground) {
             elevator = approach(this.elevator, -0.1, 0.25 * delta);
         } else {
             const rate = pitchRateFor(pathRate, aircraft, speed);
-            elevator = this.pitchLoop.step(rate - aircraft.angularVelocity.x, plant, delta);
+            // The fighter's elevator is so strong that the loop needs a higher gain.
+            const gain = this.spec.flyByWire === "fighter" ? 2.5 : 1;
+            const error = gain * (rate - aircraft.angularVelocity.x);
+            elevator = this.pitchLoop.step(error, plant, delta);
             if (aircraft.heightAboveGround > 30) {
                 this.trim = this.pitchLoop.offload(this.trim, plant, delta);
             }
         }
-        const rollRate = clamp(0.8 * (demand.bank - aircraft.bank), -7, 7) * DEGREES;
+        // A fighter may be engaged at any attitude: it rolls level briskly before pulling.
+        const fighter = this.spec.flyByWire === "fighter";
+        const fastest = fighter && Math.abs(demand.bank - aircraft.bank) > 30 ? 40 : 7;
+        const rollRate = clamp(0.8 * (demand.bank - aircraft.bank), -fastest, fastest) * DEGREES;
+        if (fighter && !ground && Math.abs(aircraft.bank) > 75) {
+            elevator = this.pitchLoop.step(-aircraft.angularVelocity.x, plant, delta);
+        }
         const aileron = ground
             ? clamp(-0.05 * aircraft.bank, -0.5, 0.5)
             : this.rollLoop.step(rollRate, aircraft, plant, delta);

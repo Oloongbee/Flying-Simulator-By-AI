@@ -10,7 +10,7 @@ import type { Surface } from "../flightdeck/surface";
 
 const SCREEN = 0.176;
 
-function createGearPanel(deck: Deck, surface: Surface): void {
+export function createGearPanel(deck: Deck, surface: Surface): void {
     const { batch, materials, indicators } = deck;
     const { paint } = surface;
     paint.frame(0.22, 0.005, 0.15, 0.3);

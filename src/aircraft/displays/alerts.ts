@@ -49,7 +49,8 @@ export function collectMessages(
     }
     const fuel = (state.fuelLeft + state.fuelRight) * KILOGRAMS_PER_GALLON;
     if (fuel < spec.typicalMass * 0.03) list.push(FUEL_LOW);
-    if (controls.reverseThrust > 0.05 && state.engine.reverser > 0.95) list.push(REVERSE);
+    if (controls.reverseThrust > 0.05 && state.engines.some((e) => e.reverser > 0.95))
+        list.push(REVERSE);
     if (controls.parkingBrake) list.push(style === "boeing" ? PARK_CAUTION : PARK);
     if (controls.spoilersArmed) list.push(ARMED[style]);
     if (controls.speedBrake > 0.05) {

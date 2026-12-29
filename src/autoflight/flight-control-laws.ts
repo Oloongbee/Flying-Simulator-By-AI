@@ -1,12 +1,13 @@
 /** Turns pilot (or autopilot) controls into surface commands for the flight model. */
 import type { AircraftSpec, AircraftState, ControlInputs } from "../core/types";
 import { NormalLaw } from "./a320-law";
+import { FighterLaw } from "./fighter-law";
 import { controlLink, yawDamper } from "./inner-loops";
 import { approach, clamp, Plant } from "./plant";
 
 export class FlightControlLaws {
     private readonly plant: Plant;
-    private readonly normal: NormalLaw | null;
+    private readonly normal: NormalLaw | FighterLaw | null;
     private airWeight = 0;
     private trimAssist = 0;
     private heldElevator = 0;
@@ -14,7 +15,8 @@ export class FlightControlLaws {
 
     constructor(readonly spec: AircraftSpec) {
         this.plant = new Plant(spec);
-        this.normal = spec.flyByWire ? new NormalLaw(spec) : null;
+        const fighter = spec.flyByWire === "fighter";
+        this.normal = fighter ? new FighterLaw(spec) : spec.flyByWire ? new NormalLaw(spec) : null;
     }
 
     /** Call after every flight model reset. */

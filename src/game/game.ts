@@ -11,6 +11,7 @@ import { Hud } from "../ui/hud";
 import { MapOverlay } from "../ui/map";
 import { Menus } from "../ui/menus";
 import { CameraRig } from "./camera";
+import { GreyOut } from "./grey-out";
 import { isLight } from "./aircraft-profile";
 import { FlightAlerts } from "./flight-alerts";
 import { pressKey, pressPad } from "./game-keys";
@@ -18,7 +19,10 @@ import type { Report } from "./reports";
 import { GuidanceFrames } from "./guidance";
 import type { FlightScene } from "./scene";
 import { buildScenario, type ScenarioId, type ScenarioOptions } from "./scenarios";
+import { CableView } from "./glider-cable";
+import { GLIDER_CRASH_MESSAGES } from "./glider-cards";
 import { CRASH_MESSAGES, Session } from "./session";
+import { setCloudAnchors } from "../world/clouds-anchors";
 import { loadSettings, saveSettings } from "./settings";
 import { WorldSync } from "./world-sync";
 
@@ -45,9 +49,11 @@ export class Game {
     readonly hud = new Hud();
     private readonly map = new MapOverlay();
     private readonly guidance = new GuidanceFrames();
+    private readonly cable = new CableView();
     private readonly alerts = new FlightAlerts();
     private readonly loadingNote = new LoadingNote();
     private readonly white = element("div", "white");
+    private readonly greyOut = new GreyOut();
     readonly menus: Menus;
     readonly pointer: PointerInput;
     private readonly worldSync = new WorldSync();
@@ -69,13 +75,14 @@ export class Game {
         });
         root.append(
             this.white,
+            this.greyOut.root,
             this.hud.root,
             this.map.root,
             this.menus.root,
             this.loadingNote.root
         );
         this.map.setWorld(world.mapCanvas, world.mapExtent);
-        world.scene.add(this.guidance.group);
+        world.scene.add(this.guidance.group, this.cable.group);
         this.pointer = new PointerInput(canvas, {
             enabled: () => this.flying && !this.paused && this.menus.current === "none",
             cockpit: () => (this.rig.view === "cockpit" ? this.scene.cockpit : null),
@@ -124,6 +131,8 @@ export class Game {
         const { setup } = this.session;
         this.guidance.group.visible =
             this.settings.guidanceFrames &&
+            // A glider does not fly a 3 degree glide slope.
+            !this.session.glider &&
             // The frames would show where the runway is.
             setup.definition.id !== "lowVisibility" &&
             (setup.definition.plan === "approach" || setup.definition.plan === "autoland") &&
@@ -173,11 +182,13 @@ export class Game {
             onTouchdown: (sinkRate) => this.audio.touchdown(sinkRate),
             onNotice: (text) => this.hud.showHint(text, 3),
         });
+        setCloudAnchors(this.session.glider?.clouds ?? null);
         this.rig.setAircraft(spec);
         this.audio.setAircraft(spec);
         this.hud.setAircraft(spec);
         this.alerts.reset(this.session);
         this.accumulator = 0;
+        this.greyOut.reset();
         this.crashShown = false;
         this.map.clearTrack();
     }
@@ -196,7 +207,11 @@ export class Game {
         this.guidanceWanted();
         this.hud.root.hidden = false;
         this.hud.setCompact(this.rig.view === "cockpit");
-        const extra = isLight(this.session.spec) ? "" : "　J 起落架　Z 自动驾驶";
+        const extra = this.session.glider
+            ? "　回车 绞盘起飞/脱钩　U F R 减速板"
+            : isLight(this.session.spec)
+              ? ""
+              : "　J 起落架　Z 自动驾驶";
         this.hud.showHint(`P 暂停和操作说明　C 切换视角　M 鼠标驾驶盘　H 平视信息${extra}`, 10);
         this.setPaused(false);
         // Drop focus from the menu button so Space brakes instead of clicking it.
@@ -312,8 +327,11 @@ export class Game {
         }
         this.worldSync.update(this.world, this.session, this.rig, step);
         this.guidance.update(state.position);
+        this.cable.update(state, session.glider?.winch ?? null);
         this.scene.render(rig, this.flying ? rig.view : "menu");
         this.white.style.opacity = String(world.cloudDensityAt(rig.world.position) * 0.92);
+        const feltHere = this.flying && session.spec.flyByWire === "fighter";
+        this.greyOut.update(feltHere ? state.loadFactor : 1, step);
         if (!this.flying) return;
 
         this.listener.inside = inside;
@@ -321,7 +339,8 @@ export class Game {
         this.listener.recedingSpeed = rig.view === "flyby" ? rig.recedingSpeed : 0;
         const surface = world.sampler.surfaceAt(state.position.x, state.position.z);
         const braking = Math.max(session.controls.brakeLeft, session.controls.brakeRight);
-        this.audio.update(state, surface, braking, this.listener, delta);
+        const climb = session.glider?.vario.value ?? null;
+        this.audio.update(state, surface, braking, this.listener, delta, climb);
         if (!this.paused) {
             this.alerts.update(session, this.audio, this.hud, this.settings.voiceCallouts);
         }
@@ -335,7 +354,7 @@ export class Game {
         this.hudTimer -= delta;
         if (this.hudTimer > 0) return;
         this.hudTimer = 0.08;
-        this.hud.updateData(state, controls, setup.weather);
+        this.hud.updateData(state, controls, setup.weather, this.session.glider?.vario.value);
         this.hud.setAutoflight(spec.autoflight ? autoflight.state : null, autoflight.goingAround);
         this.hud.setCoach(coaching.message, coaching.warning);
         if (this.mapOpen) this.map.draw(state, setup.target);
@@ -343,7 +362,7 @@ export class Game {
 
     private checkOutcome(): void {
         const { state, tracker } = this.session;
-        const card = state.crashed ? null : this.session.incident.takeReport();
+        const card = state.crashed ? null : this.session.takeReport();
         if (card) {
             this.showReport(card);
         } else if (state.crashed) {
@@ -353,7 +372,8 @@ export class Game {
             this.keyboard.active = false;
             this.keyboard.clear();
             this.audio.crash();
-            const message = CRASH_MESSAGES[state.crashed];
+            const glider = this.session.glider ? GLIDER_CRASH_MESSAGES[state.crashed] : null;
+            const message = glider ?? CRASH_MESSAGES[state.crashed];
             // Let the impact sound before the audio context is suspended.
             setTimeout(() => this.crashShown && this.audio.setPaused(true), 1800);
             this.menus.showCrash(message);

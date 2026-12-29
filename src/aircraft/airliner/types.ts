@@ -1,5 +1,7 @@
 // Shape description of an airliner; everything in body-frame metres.
 import type { Vector3 } from "three";
+import type { Materials } from "./materials.ts";
+import type { Rig } from "./rig.ts";
 import type { SheetPainter } from "./livery.ts";
 
 /** z, half width, top y, bottom y, y of the widest point. */
@@ -82,6 +84,8 @@ export interface AirlinerConfig {
     /** Degrees of flap at the first and last detent. */
     flapRange: { first: number; full: number };
     halo: number;
+    /** Extra static parts of one type, such as wingtip fences. */
+    details?(rig: Rig, materials: Materials): void;
 }
 
 export type ToPixel = (metres: number) => number;

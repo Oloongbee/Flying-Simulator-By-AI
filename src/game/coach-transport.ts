@@ -2,8 +2,10 @@
 import type { AircraftSpec } from "../core/types";
 import { cleanSpeed, flapSpeedLimit, isJet } from "./aircraft-profile";
 import { pad, type CoachInput, type CoachPhase, type CoachPlan } from "./coach";
+import { fighterMessage, fighterWarning, isFighter } from "./coach-fighter";
 
 export function transportWarning(spec: AircraftSpec, input: CoachInput): string {
+    if (isFighter(spec)) return fighterWarning(spec, input);
     const airborne = !input.onGround;
     const speed = input.indicatedAirspeed;
     const height = input.heightFeet;
@@ -53,7 +55,7 @@ function flapCall(spec: AircraftSpec, input: CoachInput, degrees: number): strin
 const join = (...parts: string[]) => parts.filter(Boolean).join("；");
 
 function armCall(spec: AircraftSpec, input: CoachInput): string {
-    return spec.speedBrake && !input.spoilersArmed ? "预位地面扰流板（U）" : "";
+    return spec.speedBrake && !isFighter(spec) && !input.spoilersArmed ? "预位地面扰流板（U）" : "";
 }
 
 function finalMessage(spec: AircraftSpec, input: CoachInput): string {
@@ -146,6 +148,10 @@ export function transportMessage(
     const heading = input.runwayHeading;
     const turn = input.patternSide * 90;
     const automated = plan === "autoland" || plan === "autopilotPattern";
+    if (isFighter(spec) && !(automated && phase === "climb")) {
+        const own = fighterMessage(spec, phase, input);
+        if (own) return own;
+    }
     switch (phase) {
         case "engineStart":
             if (flown) return "飞行结束。按退格键再来一次";

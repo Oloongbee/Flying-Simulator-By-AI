@@ -23,7 +23,7 @@ const LEVER_LENGTH = 0.19;
 const IDLE = 0.65;
 const FULL = -0.6;
 
-function createBody(deck: Deck, floor: number): void {
+export function createBody(deck: Deck, floor: number): void {
     const { batch, materials } = deck;
     for (const side of [-1, 1]) {
         const x = side * HALF_WIDTH;

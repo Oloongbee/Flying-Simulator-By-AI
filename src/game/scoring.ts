@@ -90,6 +90,33 @@ function transportPenalties(spec: AircraftSpec, data: LandingData) {
     ];
 }
 
+/** No engine: speeds of the glider and the sink rate the undercarriage likes. */
+function gliderPenalties(data: LandingData) {
+    return [
+        {
+            points: Math.max(0, data.sinkRate - 160) / 8,
+            advice: "接地太重：离地约 5 米开始轻轻带杆拉平。",
+        },
+        {
+            points: Math.max(0, data.speed - 48) * 1.5,
+            advice: "接地速度偏快：拉平后贴着地多飘一会儿。",
+        },
+        {
+            points: Math.max(0, Math.abs(data.centrelineOffset) - 3) * 2,
+            advice: "偏离中线：五边早一点修正，用小坡度对准跑道。",
+        },
+        {
+            points: Math.max(0, Math.abs(data.distancePastThreshold - 300) - 250) / 15,
+            advice: "接地点偏差大：用减速板控制下滑道，瞄准跑道头后 200 米。",
+        },
+        { points: data.bounces * 15, advice: "出现弹跳：接地后保持姿态，不要推杆。" },
+        {
+            points: Math.max(0, Math.abs(data.crabAngle) - 4) * 3,
+            advice: "带偏流角接地：拉平时蹬舵把机头对正跑道。",
+        },
+    ];
+}
+
 export function gradeFor(score: number): LandingReport["grade"] {
     return score >= 90 ? "优秀" : score >= 75 ? "良好" : score >= 55 ? "合格" : "需要练习";
 }
@@ -98,7 +125,12 @@ export function assessLanding(
     data: LandingData,
     spec: AircraftSpec = AIRCRAFT_SPECS.c172
 ): LandingReport {
-    const penalties = isLight(spec) ? lightPenalties(data) : transportPenalties(spec, data);
+    const penalties =
+        spec.engineKind === "none"
+            ? gliderPenalties(data)
+            : isLight(spec)
+              ? lightPenalties(data)
+              : transportPenalties(spec, data);
     const offRunwayPenalty = data.onRunway ? 0 : 50;
     const total = penalties.reduce((sum, item) => sum + item.points, offRunwayPenalty);
     const score = Math.round(Math.max(0, 100 - total));

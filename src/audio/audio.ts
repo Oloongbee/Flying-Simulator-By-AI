@@ -9,6 +9,7 @@ import { chain, createCeiling, createNoiseBuffer, filter, gain, glide } from "./
 import { RainSound } from "./rain-sound";
 import { SystemSounds } from "./system-sounds";
 import { TurbineSound } from "./turbine-sound";
+import { VarioSound } from "./vario-sound";
 
 export interface AudioListenerInfo {
     inside: boolean;
@@ -30,6 +31,7 @@ interface Graph {
     effects: EffectSounds;
     systems: SystemSounds;
     rain: RainSound;
+    vario: VarioSound;
     turbines: Map<string, TurbineSound>;
 }
 
@@ -70,8 +72,10 @@ export class GameAudio {
         const turbines = new Map<string, TurbineSound>();
         // Past the muffling filter: the drumming is on the cabin skin itself.
         const rain = new RainSound(context, noise, master);
+        const vario = new VarioSound(context, master);
         this.graph = {
             rain,
+            vario,
             context,
             master,
             muffle,
@@ -94,7 +98,7 @@ export class GameAudio {
         const { context, muffle, noise, turbines, pistonBus, systems, effects } = graph;
         const piston = spec.engineKind === "piston";
         pistonBus.gain.value = piston ? 1 : 0;
-        if (!piston && !turbines.has(spec.id)) {
+        if (!piston && spec.engineKind !== "none" && !turbines.has(spec.id)) {
             turbines.set(spec.id, new TurbineSound(context, noise, muffle, spec));
         }
         for (const [id, sound] of turbines) sound.bus.gain.value = id === spec.id ? 1 : 0;
@@ -133,9 +137,11 @@ export class GameAudio {
         surface: SurfaceKind,
         braking: number,
         listener: AudioListenerInfo,
-        delta: number
+        delta: number,
+        climb: number | null = null
     ): void {
         if (!this.graph || this.paused) return;
+        this.graph.vario.update(climb, delta);
         const { context, muffle, space, engine, effects } = this.graph;
         const doppler = 340 / (340 + Math.max(-120, Math.min(120, listener.recedingSpeed)));
         const attenuation = listener.inside ? 1 : 1.3 / (1 + listener.distance / 45);

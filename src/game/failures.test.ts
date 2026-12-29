@@ -15,6 +15,8 @@ import { buildScenario, menuScenarios } from "./scenarios";
 import type { Session } from "./session";
 
 const TRANSPORTS = ["kingair350", "a320", "b747"] as const;
+// The glider has no engine to fail and no low visibility approach.
+const POWERED = AIRCRAFT_ORDER.filter((id) => AIRCRAFT_SPECS[id].engineKind !== "none");
 
 const seedFor = (aircraft: AircraftId, reject: boolean, engine = 0) => {
     const spec = AIRCRAFT_SPECS[aircraft];
@@ -25,7 +27,7 @@ const seedFor = (aircraft: AircraftId, reject: boolean, engine = 0) => {
 };
 
 describe("failed engine", () => {
-    it.each(AIRCRAFT_ORDER)("%s: stops, cannot restart and recovers on reset", (id) => {
+    it.each(POWERED)("%s: stops, cannot restart and recovers on reset", (id) => {
         const rig = new Rig(id).air({ altitude: 600 });
         rig.model.failEngine(0);
         rig.pilot.ignition = "start";
@@ -122,7 +124,7 @@ describe("autoflight with one engine out", () => {
 
 describe("engine failure on take-off", () => {
     it("draws both cases, clearly apart from the decision speed", () => {
-        for (const id of AIRCRAFT_ORDER) {
+        for (const id of POWERED) {
             const spec = AIRCRAFT_SPECS[id];
             const plans = Array.from({ length: 40 }, (_, seed) => drawFailure(spec, seed + 1));
             expect(new Set(plans.map((plan) => plan.reject)).size).toBe(2);
@@ -136,7 +138,7 @@ describe("engine failure on take-off", () => {
         }
     });
 
-    it.each(AIRCRAFT_ORDER)("%s: a rejected take-off stops on the runway", (id) => {
+    it.each(POWERED)("%s: a rejected take-off stops on the runway", (id) => {
         const session = startSession("engineFailure", id, { seed: seedFor(id, true) });
         const report = fly(session, 120, takeoffPilot(session));
         expect(report?.title).toBe("中断起飞");
@@ -215,7 +217,7 @@ describe("low visibility", () => {
     };
 
     it("is on every menu and overrides the weather settings", () => {
-        for (const id of AIRCRAFT_ORDER) {
+        for (const id of POWERED) {
             expect(
                 menuScenarios(id)
                     .slice(-2)
@@ -228,7 +230,7 @@ describe("low visibility", () => {
         expect(isPoorSky(setup.sky, HOME_AIRPORT.elevation)).toBe(true);
     });
 
-    it.each(AIRCRAFT_ORDER)("%s: calls the decision height in both cases", (id) => {
+    it.each(POWERED)("%s: calls the decision height in both cases", (id) => {
         for (const [kind, seed] of Object.entries(seeds())) {
             const session = startSession("lowVisibility", id, { seed });
             const spec = session.spec;

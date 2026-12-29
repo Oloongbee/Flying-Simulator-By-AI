@@ -30,6 +30,7 @@ export function buildAirliner(config: AirlinerConfig): AircraftExterior {
     const engines = buildEngines(rig, materials, config);
     const updateGear = buildGear(rig, materials, config);
     const lights = buildLights(config);
+    config.details?.(rig, materials);
     const { group, nose } = rig.build();
     group.add(lights.group);
 

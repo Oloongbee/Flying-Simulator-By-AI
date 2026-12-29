@@ -11,6 +11,7 @@ import {
     Vector3,
 } from "three";
 import type { TimeOfDay } from "../core/types";
+import { ANCHOR_AREA, anchoredClouds } from "./clouds-anchors";
 import { createCloudAtlas } from "./clouds-atlas";
 import { CLOUD_BASE, cloudDensity, createCloudField, wrap } from "./clouds-field";
 import { presetColor, SKY_PRESETS, sunDirectionOf } from "./sky-presets";
@@ -84,7 +85,8 @@ export interface Clouds {
 
 export function createClouds(): Clouds {
     const clusters = createCloudField();
-    const total = clusters.reduce((sum, cluster) => sum + cluster.puffs.length, 0);
+    // Room for the clouds over the thermals.
+    const total = clusters.reduce((sum, cluster) => sum + cluster.puffs.length, 0) + 800;
     const source = new PlaneGeometry(1, 1);
     const geometry = new InstancedBufferGeometry();
     geometry.index = source.index;
@@ -118,6 +120,7 @@ export function createClouds(): Clouds {
 
     const drift = new Vector3();
     const sortedDrift = new Vector3();
+    const still = new Vector3();
     const sortedAt = new Vector3(Infinity, 0, 0);
     const distances = new Float32Array(total);
     const order = Array.from({ length: total }, (_, index) => index);
@@ -127,9 +130,8 @@ export function createClouds(): Clouds {
 
     function sort(camera: Vector3): void {
         let count = 0;
-        for (const cluster of clusters) {
-            const east = camera.x + wrap(cluster.east + drift.x - camera.x);
-            const south = camera.z + wrap(cluster.south + drift.z - camera.z);
+        const anchors = anchoredClouds();
+        const add = (cluster: (typeof clusters)[number], east: number, south: number) => {
             for (const puff of cluster.puffs) {
                 const x = east + puff.x;
                 const y = CLOUD_BASE + puff.y;
@@ -150,12 +152,19 @@ export function createClouds(): Clouds {
                 distances[count] = (x - camera.x) ** 2 + (y - camera.y) ** 2 + (z - camera.z) ** 2;
                 count++;
             }
+        };
+        for (const cluster of clusters) {
+            const east = camera.x + wrap(cluster.east + drift.x - camera.x);
+            const south = camera.z + wrap(cluster.south + drift.z - camera.z);
+            if (!anchors || Math.hypot(east, south) > ANCHOR_AREA) add(cluster, east, south);
         }
+        for (const cluster of anchors ?? []) add(cluster, cluster.east, cluster.south);
+        distances.fill(Infinity, count);
         order.sort((a, b) => distances[b] - distances[a]);
         // Puffs beyond the fade range are skipped altogether.
         let visible = 0;
         for (const index of order) {
-            if (distances[index] > 27000 * 27000) continue;
+            if (index >= count || distances[index] > 27000 * 27000) continue;
             placement.array.set(centres.subarray(index * 4, index * 4 + 4), visible * 4);
             shading.array.set(hints.subarray(index * 4, index * 4 + 4), visible * 4);
             visible++;
@@ -186,6 +195,12 @@ export function createClouds(): Clouds {
             }
             material.uniforms.slide.value.subVectors(drift, sortedDrift).setY(0);
         },
-        densityAt: (position) => cloudDensity(clusters, drift, position.x, position.y, position.z),
+        densityAt: ({ x, y, z }) => {
+            const anchors = anchoredClouds();
+            if (anchors && Math.hypot(x, z) < ANCHOR_AREA) {
+                return cloudDensity(anchors, still, x, y, z);
+            }
+            return cloudDensity(clusters, drift, x, y, z);
+        },
     };
 }

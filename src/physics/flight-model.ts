@@ -14,8 +14,12 @@ import { DEGREES, FOOT, GRAVITY, KNOT } from "./c172-data";
 import { updateReadouts } from "./readouts";
 import { createDefaultControls, type AirReset, type GroundReset } from "./controls";
 import { C172Airframe } from "./c172-airframe";
+import { GliderAirframe } from "./glider/airframe";
+import type { Winch } from "./glider/winch";
 import { createWheelStates } from "./landing-gear";
+import { A380 } from "./aircraft/a380";
 import { B747 } from "./aircraft/b747";
+import { F16 } from "./aircraft/f16";
 import { A320 } from "./aircraft/a320";
 import { KING_AIR_350 } from "./aircraft/kingair350";
 import { TransportAirframe } from "./transport/airframe";
@@ -27,10 +31,20 @@ export const TIME_STEP = 1 / 240;
 const MAXIMUM_CATCH_UP = 0.1;
 const UP = new Vector3(0, 1, 0);
 const RIGHT = new Vector3(1, 0, 0);
-const TRANSPORTS = { kingair350: KING_AIR_350, a320: A320, b747: B747 };
+// ask21 borrows another airframe until theirs exist.
+const TRANSPORTS = {
+    kingair350: KING_AIR_350,
+    f16: F16,
+    a320: A320,
+    b747: B747,
+    a380: A380,
+};
 
 function createAirframe(id: AircraftId): Airframe {
-    return id === "c172" ? new C172Airframe() : new TransportAirframe(TRANSPORTS[id]);
+    if (id === "ask21") return new GliderAirframe();
+    return id === "c172"
+        ? new C172Airframe()
+        : new TransportAirframe(TRANSPORTS[id as keyof typeof TRANSPORTS]);
 }
 
 export class FlightModel {
@@ -129,6 +143,11 @@ export class FlightModel {
         const { fuelPerTank, fuelKgPerGallon } = this.airframe;
         const burned = 2 * fuelPerTank - this.state.fuelLeft - this.state.fuelRight;
         return this.baseMass - burned * fuelKgPerGallon;
+    }
+
+    /** The winch of a glider; null for every other aircraft. */
+    get winch(): Winch | null {
+        return this.airframe instanceof GliderAirframe ? this.airframe.winch : null;
     }
 
     setTerrain(terrain: TerrainSampler): void {

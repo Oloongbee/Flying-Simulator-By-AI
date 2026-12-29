@@ -30,6 +30,15 @@ const smooth = (value: number) => {
     const t = clamp(value, 0, 1);
     return t * t * (3 - 2 * t);
 };
+/** Drag coefficient added near and above the speed of sound. */
+function compressibility(aero: TransportData["aero"], mach: number): number {
+    const wave = aero.waveDrag;
+    if (!wave) return Math.min(0.4, 25 * Math.max(0, mach - aero.machCritical) ** 3);
+    const rise = smooth((mach - aero.machCritical) / (wave.peakMach - aero.machCritical));
+    const fall = smooth((mach - wave.peakMach) / (wave.endMach - wave.peakMach));
+    return wave.peak * rise * (1 - (1 - wave.endShare) * fall);
+}
+
 const ROUNDING = 0.045;
 const STALL_WIDTH = 0.08;
 const HYSTERESIS = 0.07;
@@ -135,9 +144,11 @@ export class TransportAerodynamics {
         this.previousAlpha = delta > 0 ? alpha : null;
 
         const mach = config.mach;
-        const maximum = detent.liftMaximum * (1 - clamp(mach - 0.3, 0, 0.5) * 0.7);
+        const loss = aero.machLiftLoss ?? 0.7;
+        const maximum = detent.liftMaximum * (1 - clamp(mach - 0.3, 0, 0.5) * loss);
         this.stallAlpha = (maximum - detent.liftAtZero) / aero.liftSlope + ROUNDING;
-        this.warningAlpha = (0.9 * maximum - detent.liftAtZero) / aero.liftSlope;
+        this.warningAlpha =
+            ((aero.warningFraction ?? 0.9) * maximum - detent.liftAtZero) / aero.liftSlope;
         const local = (span * 0.3) / Math.max(speed, 30);
         const skew = 0.3 * clamp(beta, -0.4, 0.4);
         const leftAlpha = alpha - clamp(rollRate * local, -0.15, 0.15) + skew;
@@ -162,16 +173,16 @@ export class TransportAerodynamics {
             attachedLift +
             aero.liftByRate * clamp(air.q * chordwise, -0.05, 0.05) +
             aero.liftByElevator * elevator -
-            aero.liftByTrim * config.trim -
+            aero.liftByTrim * config.trim +
+            (aero.gearLift ?? 0) * config.gear * (1 - separated) -
             aero.spoilerLift * config.spoiler * (1 - separated);
         const sine = Math.sin(alpha);
-        const rise = Math.max(0, mach - aero.machCritical);
         const drag =
             detent.drag +
             aero.gearDrag * config.gear +
             aero.spoilerDrag * config.spoiler +
             detent.inducedFactor * Math.max(0.5, free) * lift * lift +
-            Math.min(0.4, 25 * rise ** 3) +
+            compressibility(aero, mach) +
             separated * 1.3 * sine * sine +
             0.6 * sinBeta * sinBeta;
 

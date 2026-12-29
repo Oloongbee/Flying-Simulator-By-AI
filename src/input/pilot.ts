@@ -11,7 +11,7 @@ export interface KeySource {
 }
 
 /** Lever travel per second; jets need finer steps. */
-const THROTTLE_RATE = { piston: 0.55, turboprop: 0.4, turbofan: 0.3 };
+const THROTTLE_RATE = { piston: 0.55, turboprop: 0.4, turbofan: 0.3, none: 0 };
 const RUDDER_TRIM_RATE = 0.15;
 const IGNITION: IgnitionPosition[] = ["off", "right", "left", "both"];
 
@@ -79,6 +79,15 @@ export class Pilot {
         return controls.spoilersArmed ? "地面扰流板：已预位" : "减速板：收起";
     }
 
+    /** Glider air brakes in quarters; `cycle` closes them again after full. */
+    stepAirBrake(direction: 1 | -1, cycle: boolean): string {
+        const controls = this.controls;
+        const next = controls.speedBrake + 0.25 * direction;
+        controls.speedBrake = cycle && next > 1 ? 0 : clamp(next, 0, 1);
+        const percent = Math.round(controls.speedBrake * 100);
+        return percent ? `减速板：${percent}%` : "减速板：收起";
+    }
+
     stepFlaps(direction: 1 | -1): void {
         this.controls.flapLever = stepDetent(this.spec, this.controls.flapLever, direction);
     }
@@ -137,12 +146,15 @@ export class Pilot {
         engineRunning: boolean
     ): void {
         const controls = this.controls;
-        const authority = keyboardAuthority(indicatedAirspeed);
+        // The fighter's laws limit the load themselves; a slower ramp keeps short taps gentle.
+        const fighter = this.spec.flyByWire === "fighter";
+        const authority = fighter ? 1 : keyboardAuthority(indicatedAirspeed);
         const pitchKey = keys.axis("KeyS", "KeyW");
         const rollKey = keys.axis("KeyD", "KeyA");
         const pedalKey = keys.axis("KeyE", "KeyQ");
         const yoke = this.yoke;
-        yoke.elevator = stepKeyAxis(yoke.elevator, pitchKey, authority, delta);
+        const pitchRate = fighter ? 0.9 : 1.4;
+        yoke.elevator = stepKeyAxis(yoke.elevator, pitchKey, authority, delta, pitchRate);
         yoke.aileron = stepKeyAxis(yoke.aileron, rollKey, authority, delta, 1.8, 3.2);
         yoke.rudder = stepKeyAxis(yoke.rudder, pedalKey, onGround ? 1 : authority, delta, 1.8);
 
@@ -179,7 +191,7 @@ export class Pilot {
             0,
             1
         );
-        if (this.spec.engineKind !== "piston") {
+        if (this.spec.engineKind !== "piston" && this.spec.engineKind !== "none") {
             const yaw = keys.axis("Period", "Comma") * RUDDER_TRIM_RATE * delta;
             controls.rudderTrim = clamp(controls.rudderTrim + yaw, -1, 1);
         }

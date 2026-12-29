@@ -67,7 +67,7 @@ export function paintAirbusPfd(context: Context, update: CockpitUpdate, data: Fl
     clipSphere(context);
     drawHorizon(context, ATTITUDE, update);
     context.restore();
-    drawBankScale(context, ATTITUDE, update, spec.flyByWire);
+    drawBankScale(context, ATTITUDE, update, spec.flyByWire !== false);
     drawDirector(context, ATTITUDE, update, COLOR.green);
 
     // Fixed aircraft symbol: wing bars and centre square.

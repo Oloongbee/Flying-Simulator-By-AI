@@ -13,6 +13,7 @@ import type {
 import { HARBOR_AIRPORT, HOME_AIRPORT, VALLEY_AIRPORT } from "../world/layout";
 import { isJet, isLight } from "./aircraft-profile";
 import { lowVisibilityWeather } from "./decision";
+import { gliderStart } from "./glider-scenarios";
 import { randomSeed } from "./random";
 import { endIntoWind, METRES_PER_NAUTICAL_MILE, pointOnRunway, type RunwayTarget } from "./runway";
 import {
@@ -73,6 +74,7 @@ export interface ScenarioSetup {
 
 function airportFor(spec: AircraftSpec, id: ScenarioId): Airport {
     if (isJet(spec)) return HARBOR_AIRPORT;
+    if (spec.engineKind === "none") return HOME_AIRPORT;
     return !isLight(spec) && id === "nightLanding" ? HARBOR_AIRPORT : HOME_AIRPORT;
 }
 
@@ -171,6 +173,11 @@ export function buildScenario(id: ScenarioId, options: ScenarioOptions): Scenari
         target: home,
         departure: home,
     };
+    if (spec.engineKind === "none") {
+        const grounded = definition.id === "winch" || definition.id === "cableBreak";
+        const start = grounded ? lineUp : gliderStart(definition.id, home, weather, timeOfDay);
+        return { ...base, start };
+    }
     switch (definition.id) {
         case "takeoff":
         case "pattern":
@@ -186,6 +193,20 @@ export function buildScenario(id: ScenarioId, options: ScenarioOptions): Scenari
                 position: position.clone(),
                 heading,
                 engineRunning: false,
+            };
+            return { ...base, start };
+        }
+        case "aerobatics": {
+            const { center, elevation } = home.airport;
+            const start: StartState = {
+                kind: "air",
+                position: new Vector3(center.x - 6000, elevation + 3048, center.z - 2500),
+                heading: 90,
+                airspeedKnots: 450,
+                flaps: 0,
+                throttle: null,
+                gearDown: false,
+                pathDegrees: 0,
             };
             return { ...base, start };
         }

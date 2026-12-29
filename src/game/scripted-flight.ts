@@ -34,7 +34,7 @@ export function fly(
     for (let time = 0; time < seconds; time += FRAME) {
         session.override = pilot(time);
         session.tick(FRAME, NO_KEYS, null);
-        const report = session.incident.takeReport();
+        const report = session.takeReport();
         if (report) return report;
         if (session.state.crashed) return null;
     }

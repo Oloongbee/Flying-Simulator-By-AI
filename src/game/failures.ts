@@ -35,6 +35,10 @@ export function drawFailure(spec: AircraftSpec, seed: number): FailurePlan {
         const limit = decisionSpeed(spec);
         return { engine, reject, speed: between(limit * 0.6, limit - 12), height: null };
     }
+    // The only engine of a fighter stops high enough to glide back to the runway.
+    if (spec.flyByWire === "fighter") {
+        return { engine, reject, speed: null, height: between(2500, 4000) };
+    }
     // Either just after the decision speed or in the first seconds of the climb.
     return random() < 0.5
         ? {

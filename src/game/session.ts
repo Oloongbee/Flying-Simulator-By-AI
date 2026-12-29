@@ -17,12 +17,14 @@ import type { PadReading } from "../input/gamepad";
 import { KeyRepeat } from "../input/key-repeat";
 import { Pilot, type KeySource } from "../input/pilot";
 import { createDefaultControls, FlightModel } from "../physics/flight-model";
+import { withLift } from "../physics/thermals";
 import { createWindField } from "../physics/wind";
 import { isLight, throttleFor, type ThrottleModel } from "./aircraft-profile";
 import { autopilotAdjustment, engageAutomation } from "./automation";
 import { Coach, type CoachOutput } from "./coach";
 import { createCoachInput, readCoachInput } from "./coach-input";
 import { healthyEnginesRunning, RudderHelp } from "./failures";
+import { GliderFlight, thermalsFor } from "./glider-flight";
 import { Incident } from "./incident";
 import type { KeyResult } from "./key-actions";
 import { createNavigationState, updateNavigation } from "./navigation";
@@ -65,6 +67,8 @@ export class Session {
     readonly tracker: LandingTracker;
     readonly coach: Coach;
     readonly incident: Incident;
+    /** Winch, variometer and exercises; null for powered aircraft. */
+    readonly glider: GliderFlight | null;
     private readonly rudderHelp: RudderHelp;
     coaching: CoachOutput = { phase: "lineUp", message: "", warning: "" };
     override: Partial<ControlInputs> | null = null;
@@ -82,9 +86,12 @@ export class Session {
         const { start, weather, difficulty, aircraft } = setup;
         const spec = (this.spec = AIRCRAFT_SPECS[aircraft]);
         const allowStructuralFailure = difficulty !== "beginner";
+        const thermals = spec.engineKind === "none" ? thermalsFor(setup) : null;
+        const still = createWindField(weather);
+        const wind = thermals ? withLift(still, world.sampler, thermals) : still;
         this.model = new FlightModel(
             world.sampler,
-            createWindField(weather),
+            wind,
             isLight(spec)
                 ? { allowStructuralFailure }
                 : { aircraft, massKg: spec.typicalMass, allowStructuralFailure }
@@ -98,6 +105,8 @@ export class Session {
                     altitude: start.position.y,
                 });
         }
+        // A glider has no throttle to solve for.
+        if (spec.engineKind === "none") throttle = 0;
         const initial = startControls(setup, throttle);
         this.controls = createDefaultControls();
         this.pilot = new Pilot(createDefaultControls(), spec);
@@ -112,7 +121,7 @@ export class Session {
                 engineRunning: start.engineRunning,
             });
             // The crew has already set the flaps when the engines are running.
-            if (!isLight(spec)) this.model.state.flapAngle = initial.flapLever;
+            if (!isLight(spec) && !thermals) this.model.state.flapAngle = initial.flapLever;
         } else {
             this.model.resetInAir({
                 position: start.position.clone(),
@@ -138,6 +147,7 @@ export class Session {
         }
         this.laws = new FlightControlLaws(spec);
         this.laws.reset(this.model.state);
+        this.glider = thermals && new GliderFlight(setup, this.model, thermals, wind);
         this.tracker = new LandingTracker(spec);
         this.incident = new Incident(spec, setup);
         this.rudderHelp = new RudderHelp(spec);
@@ -166,6 +176,9 @@ export class Session {
             instruments.course = wrap(instruments.course + action.delta);
         } else if (action.kind === "autoflight") {
             this.command(action.command);
+        } else if (action.kind === "releaseCable") {
+            const message = this.pressLaunch();
+            if (message) this.events.onNotice?.(message);
         } else {
             if (action.kind === "toggleGear" && !this.gearMayMove()) return;
             if (action.kind === "setThrottle") this.releaseAutothrottle();
@@ -204,7 +217,18 @@ export class Session {
     /** The landing card with the decision and failure rules applied. */
     landingCard(): Report | null {
         const report = this.tracker.report();
-        return report && this.incident.landing(report, this.state);
+        return (
+            report && (this.glider?.landing(report) ?? this.incident.landing(report, this.state))
+        );
+    }
+
+    pressLaunch(): string | undefined {
+        return this.glider?.pressLaunch(this.state);
+    }
+
+    /** A finished exercise of either kind, handed out once. */
+    takeReport(): Report | null {
+        return this.glider?.takeReport() ?? this.incident.takeReport();
     }
 
     goAround(): KeyResult {
@@ -265,11 +289,18 @@ export class Session {
                 pedalKeys: this.pilot.pedalActive,
                 runwayHeading: this.setup.target.end.heading,
                 // Transports fly their own yaw damper and fly-by-wire laws.
-                coordinate: isLight(this.spec) || state.onGround,
-                hold: !this.spec.flyByWire && !automatic.autopilot,
+                coordinate: isLight(this.spec) || !!this.glider || state.onGround,
+                hold:
+                    !this.spec.flyByWire &&
+                    !automatic.autopilot &&
+                    this.glider?.winch.status !== "pulling",
             },
             delta
         );
+        this.glider?.assist(this.controls, state, {
+            pitch: this.pilot.pitchActive,
+            roll: this.pilot.rollActive,
+        });
         const stick = Math.max(
             Math.abs(this.pilot.controls.aileron),
             Math.abs(this.pilot.controls.elevator)
@@ -288,6 +319,7 @@ export class Session {
         this.laws.apply(this.controls, state, this.surfaceControls, delta);
         this.model.step(this.surfaceControls, delta);
         this.tracker.observe(state.heightAboveGround);
+        this.glider?.update(delta, state, this.setup.departure.airport.runwayLength);
         updateNavigation(this.navigation, this.setup.target, state.position);
         this.incident.update(state, this.controls.throttle, this.coaching.phase, (engine) =>
             this.model.failEngine(engine)

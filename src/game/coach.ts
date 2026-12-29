@@ -2,6 +2,8 @@
 import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
 import type { AircraftSpec } from "../core/types";
 import { isLight } from "./aircraft-profile";
+import { gliderCoach } from "./coach-glider";
+import type { GliderView } from "./glider-flight";
 import { emergencyCoach, type EmergencyView } from "./coach-emergency";
 import { transportMessage, transportWarning } from "./coach-transport";
 import { headingDifference } from "./runway";
@@ -74,6 +76,7 @@ export interface CoachInput {
     approachArmed?: boolean;
     targetSpeed?: number;
     emergency?: EmergencyView;
+    glider?: GliderView;
 }
 
 export interface CoachOutput {
@@ -154,6 +157,7 @@ export class Coach {
     }
 
     private routine(input: CoachInput): CoachOutput {
+        if (input.glider) return gliderCoach(input, this.phase);
         if (isLight(this.spec)) {
             return { phase: this.phase, message: this.message(input), warning: warningFor(input) };
         }

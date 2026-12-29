@@ -32,7 +32,15 @@ const aircraft = (query.get("aircraft") ?? "c172") as AircraftId;
 const spec = AIRCRAFT_SPECS[aircraft];
 /** Everything in the page scales with the aircraft; the 172 is 1. */
 const size = spec.length / 8.28;
-const GROUND_LEVEL = { c172: -1.3, kingair350: -1.85, a320: -3.3, b747: -4.9 }[aircraft];
+const GROUND_LEVEL = {
+    c172: -1.3,
+    ask21: -0.75,
+    kingair350: -1.85,
+    f16: -1.9,
+    a320: -3.3,
+    b747: -4.9,
+    a380: -5.2,
+}[aircraft];
 
 const renderer = new WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -99,6 +107,11 @@ const state = {
     engines,
     gearPosition: number("gear", 1),
     spoilerPosition: number("brake", 0),
+    // Glider: wing bending and yaw string.
+    loadFactor: number("g", 1),
+    indicatedAirspeed: number("airspeed", 60),
+    sideslip: number("beta", 0),
+    onGround: number("ground", 0) === 1,
 } as unknown as AircraftState;
 const lightsOn = query.get("lights") === "1";
 const controls = {
