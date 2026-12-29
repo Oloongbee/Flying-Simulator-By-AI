@@ -15,6 +15,15 @@ npm run dev
 
 `npm run build` 把整个游戏打包成一个文件 `dist/index.html`；`npm test` 跑自动化测试。
 
+## 用 Docker 运行
+
+```bash
+docker build -t skyhawk-flight-sim:local .
+docker run -d --name skyhawk-flight-sim -p 127.0.0.1:8091:8080 skyhawk-flight-sim:local
+```
+
+然后打开 http://localhost:8091 。设置跟着网址走，换了端口要重新调。
+
 ## 飞机
 
 | 飞机 | 类型 | 起飞抬轮 | 进近速度 | 特点 |
