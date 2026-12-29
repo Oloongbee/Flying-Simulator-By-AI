@@ -1,0 +1,109 @@
+# 推送到 main 后自动打包并发布。需要的 Secrets：DEPLOY_HOST、DEPLOY_SSH_KEY、DEPLOY_KNOWN_HOSTS。
+
+name: 发布游戏
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  GAME_NAME: flying-simulator
+  BUILD_COMMAND: npm run build
+  OUTPUT_DIR: dist
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-game
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Node 25 起不再自带 corepack，用 pnpm 的话不要升。
+          node-version: 24
+          package-manager-cache: false
+
+      - name: 安装依赖
+        run: |
+          if [[ -f pnpm-lock.yaml ]]; then
+            corepack enable
+            pnpm install --frozen-lockfile
+          else
+            npm ci
+          fi
+
+      - name: 打包
+        run: bash -euo pipefail -c "$BUILD_COMMAND"
+
+      - name: 上传到服务器
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          stop() {
+            echo "::error::$1"
+            exit 1
+          }
+
+          for setting_name in DEPLOY_HOST DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            [[ -n "${!setting_name}" ]] || stop "仓库 Secrets 里缺少 $setting_name"
+          done
+          [[ "$GAME_NAME" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || stop "GAME_NAME 只能用小写字母、数字和连字符"
+          [[ -f "$OUTPUT_DIR/index.html" ]] || stop "$OUTPUT_DIR 里没有 index.html，请检查 OUTPUT_DIR"
+
+          umask 077
+          work_directory=$(mktemp -d "$RUNNER_TEMP/deploy.XXXXXXXXXX")
+          trap 'rm -rf -- "$work_directory"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" >"$work_directory/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" >"$work_directory/known_hosts"
+          unset DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS
+
+          tar --owner=0 --group=0 --numeric-owner -czf "$work_directory/site.tar.gz" -C "$OUTPUT_DIR" .
+          archive_hash=$(sha256sum <"$work_directory/site.tar.gz")
+          archive_hash=${archive_hash%% *}
+
+          retry_count=0
+          wait_seconds=5
+          while :; do
+            exit_status=0
+            ssh -T -p "${DEPLOY_PORT:-22}" \
+              -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$work_directory/known_hosts" \
+              -o GlobalKnownHostsFile=/dev/null \
+              -o IdentitiesOnly=yes \
+              -o IdentityFile="$work_directory/key" \
+              -o PreferredAuthentications=publickey \
+              -o ConnectTimeout=15 \
+              -o ServerAliveInterval=15 \
+              -o ServerAliveCountMax=4 \
+              "sitedeploy@$DEPLOY_HOST" "deploy games/$GAME_NAME $archive_hash" \
+              <"$work_directory/site.tar.gz" 2>"$work_directory/ssh-error" || exit_status=$?
+            cat "$work_directory/ssh-error" >&2
+            ((exit_status != 0)) || break
+            # 服务器脚本的退出码会原样传回；255 才是 ssh 自己的错误。
+            ((exit_status == 255)) || stop "服务器拒绝了这次发布，原因见上面"
+            if grep -qE 'Host key verification failed|REMOTE HOST IDENTIFICATION|No .* host key is known|Permission denied|invalid format|error in libcrypto' "$work_directory/ssh-error"; then
+              stop "登录失败，请检查 DEPLOY_SSH_KEY、DEPLOY_KNOWN_HOSTS，以及公钥是否已在服务器上添加"
+            fi
+            ((retry_count < 4)) || stop "网络连接失败，已重试 4 次"
+            retry_count=$((retry_count + 1))
+            echo "网络连接失败，$wait_seconds 秒后第 $retry_count 次重试"
+            sleep "$wait_seconds"
+            wait_seconds=$((wait_seconds * 2))
+          done
