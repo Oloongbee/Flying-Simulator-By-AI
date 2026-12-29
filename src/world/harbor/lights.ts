@@ -1,13 +1,14 @@
-/** Runway, approach, taxiway and obstruction lights of the harbor airport, plus its PAPI. */
+/** Runway, approach, taxiway and obstruction lights of an island airport, plus its PAPI. */
 import { Vector3 } from "three";
 import type { LightSpec, PapiSpec } from "../scenery/lights";
 import { MAST_HEIGHT, MASTS, TOWER } from "./buildings";
 import * as plan from "./plan";
 
-const at = (u: number, v: number, height = 0.45): Vector3 =>
-    new Vector3(plan.CENTRE_EAST + u, plan.DECK + height, plan.CENTRE_SOUTH + v);
-
-export function harborLights(): { lights: LightSpec[]; papi: PapiSpec[] } {
+export function islandLights(island: plan.IslandFrame): { lights: LightSpec[]; papi: PapiSpec[] } {
+    const at = (u: number, v: number, height = 0.45): Vector3 => {
+        const { east, south } = plan.islandToWorld(island, u, v);
+        return new Vector3(east, plan.DECK + height, south);
+    };
     const lights: LightSpec[] = [];
     const papi: PapiSpec[] = [];
     const half = plan.RUNWAY.uMax;
@@ -23,7 +24,8 @@ export function harborLights(): { lights: LightSpec[]; papi: PapiSpec[] } {
     }
     for (const direction of [1, -1]) {
         const threshold = -direction * half;
-        const facing = new Vector3(-direction, 0, 0);
+        const facing = new Vector3(island.forwardEast, 0, island.forwardSouth);
+        facing.multiplyScalar(-direction);
         const inset = { facing, backColor: 0x000000, size: 0.4, minPixels: 1.5, day: 0.05 };
         for (let distance = 60; distance <= 900; distance += 60) {
             for (const v of [-13.5, -12, -10.5, 10.5, 12, 13.5]) {

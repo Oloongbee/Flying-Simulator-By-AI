@@ -59,6 +59,35 @@ export class Autoflight {
         return this.around;
     }
 
+    /** True from the flare to the end of the automatic roll-out. */
+    get landing(): boolean {
+        return this.guidance.flaring;
+    }
+
+    /** Another runway: `course` is its landing direction in degrees. */
+    setCourse(course: number): void {
+        this.guidance.course = course;
+        this.leaveApproach();
+    }
+
+    /** Back to the selected heading and altitude. */
+    leaveApproach(): void {
+        const { state } = this;
+        this.guidance.resetApproach();
+        state.approachArmed = false;
+        state.lateralMode = state.autopilot ? "heading" : "off";
+        this.approachFlaps = null;
+    }
+
+    /** Selects the present heading and altitude. */
+    holdPresent(aircraft: AircraftState): void {
+        const { state } = this;
+        this.leaveApproach();
+        state.targetHeading = Math.round(aircraft.heading) % 360;
+        state.targetAltitude = Math.round(aircraft.altitude / 30.48) * 100;
+        state.verticalMode = "altitude";
+    }
+
     /** Call after every flight model reset. `course` is the landing direction in degrees. */
     reset(aircraft: AircraftState, course: number): void {
         Object.assign(this.state, createAutoflightState(this.spec));

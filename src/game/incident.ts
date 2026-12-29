@@ -20,7 +20,7 @@ import type { LandingReport } from "./scoring";
 export class Incident {
     readonly plan: FailurePlan | null;
     failure: FailureRecord | null = null;
-    readonly decision: DecisionMonitor | null;
+    decision: DecisionMonitor | null = null;
     private readonly goAroundWatch: GoAroundAssessment;
     private readonly takeoff: TakeoffAssessment;
     readonly aerobatics: Aerobatics | null;
@@ -32,14 +32,19 @@ export class Incident {
         private readonly spec: AircraftSpec,
         private readonly setup: ScenarioSetup
     ) {
-        const { definition, seed, sky, target, departure } = setup;
+        const { definition, seed, departure } = setup;
         this.plan = definition.id === "engineFailure" ? drawFailure(spec, seed) : null;
-        this.decision = isPoorSky(sky, target.airport.elevation)
-            ? new DecisionMonitor(spec, sky, target)
-            : null;
+        this.watchDecision();
         this.goAroundWatch = new GoAroundAssessment(spec);
         this.takeoff = new TakeoffAssessment(spec, departure);
         this.aerobatics = definition.id === "aerobatics" ? new Aerobatics() : null;
+    }
+
+    /** Call when the target runway has changed. */
+    watchDecision(): void {
+        const { sky, target } = this.setup;
+        const poor = isPoorSky(sky, target.airport.elevation);
+        this.decision = poor ? new DecisionMonitor(this.spec, sky, target) : null;
     }
 
     get goingAround(): boolean {

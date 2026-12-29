@@ -232,6 +232,7 @@ const update: CockpitUpdate = {
     },
     delta: 1 / 60,
     airports: AIRPORTS,
+    route: null,
 };
 
 // Head orientation: yaw positive looks right, look positive looks up.

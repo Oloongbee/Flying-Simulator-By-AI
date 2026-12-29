@@ -9,12 +9,16 @@ import {
     type Vector3,
 } from "three";
 import { SKY_GLSL } from "./atmosphere-fog";
-import { SHORE_WIDTH } from "./harbor/plan";
-import { HARBOR_AIRPORT, HARBOR_ISLAND, WORLD_EXTENT } from "./layout";
+import { ISLANDS, SHORE_WIDTH } from "./harbor/plan";
+import { ISLAND, WORLD_EXTENT } from "./layout";
 import { CELL_SIZE, GRID_ORIGIN } from "./terrain-data";
 
-const corner = (u: number, v: number): string =>
-    `${(HARBOR_AIRPORT.center.x + u).toFixed(1)}, ${(HARBOR_AIRPORT.center.z + v).toFixed(1)}`;
+const pair = (first: number, second: number): string =>
+    `vec2(${first.toFixed(5)}, ${second.toFixed(5)})`;
+const islandCalls = ISLANDS.map(({ airport, forwardEast, forwardSouth }) => {
+    const { x, z } = airport.center;
+    return `islandDistance(world - ${pair(x, z)}, ${pair(forwardEast, forwardSouth)})`;
+});
 
 const VERTEX = /* glsl */ `
 #include <fog_pars_vertex>
@@ -38,8 +42,8 @@ uniform highp sampler2D heightMap;
 uniform int preset;
 uniform float time;
 varying vec3 vSurface;
-const vec2 ISLAND_MIN = vec2(${corner(HARBOR_ISLAND.west, HARBOR_ISLAND.north)});
-const vec2 ISLAND_MAX = vec2(${corner(HARBOR_ISLAND.east, HARBOR_ISLAND.south)});
+const vec2 ISLAND_MIN = ${pair(ISLAND.uMin, ISLAND.vMin)};
+const vec2 ISLAND_MAX = ${pair(ISLAND.uMax, ISLAND.vMax)};
 
 vec2 waveSlope(vec2 world, float scale, vec2 drift) {
     vec2 uv = world / scale + drift * time / scale;
@@ -50,10 +54,16 @@ vec2 waveSlope(vec2 world, float scale, vec2 drift) {
     return vec2(east - centre, south - centre);
 }
 
-// The island is not in the heightmap: shallows shelve away from its rock revetment.
+float islandDistance(vec2 offset, vec2 forward) {
+    vec2 local = vec2(dot(offset, forward), dot(offset, vec2(-forward.y, forward.x)));
+    return length(max(max(ISLAND_MIN - local, local - ISLAND_MAX), 0.0));
+}
+
+// The islands are not in the heightmap: shallows shelve away from their rock revetment.
 float islandDepth(vec2 world) {
-    vec2 outside = max(max(ISLAND_MIN - world, world - ISLAND_MAX), 0.0);
-    return (length(outside) - ${SHORE_WIDTH.toFixed(1)}) * 0.14;
+    float nearest = 1.0e6;
+    ${islandCalls.map((call) => `nearest = min(nearest, ${call});`).join("\n    ")}
+    return (nearest - ${SHORE_WIDTH.toFixed(1)}) * 0.14;
 }
 
 float seaDepth(vec2 world) {

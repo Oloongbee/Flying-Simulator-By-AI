@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { Rig } from "../autoflight/test-rig";
 import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
 import { TransportPilot } from "../physics/transport-pilot";
-import { buildHarborSite } from "../world/harbor/buildings";
+import { buildIslandSite } from "../world/harbor/buildings";
+import { ISLANDS } from "../world/harbor/plan";
 import { HARBOR_AIRPORT } from "../world/layout";
 import { ObstacleGrid } from "../world/scenery/obstacles";
 import { drawFailure } from "./failures";
@@ -191,7 +192,7 @@ describe("a380 engine failure on take-off", () => {
 
 describe("a380 at the harbor stand", () => {
     const obstacles = new ObstacleGrid();
-    buildHarborSite(obstacles);
+    buildIslandSite().addObstacles(ISLANDS[0], obstacles);
 
     /** Plan outline: span, then from the nose to the tail, sampled up to the fin height. */
     const clear = (east: number, south: number) => {

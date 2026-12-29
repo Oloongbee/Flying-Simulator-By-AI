@@ -2,9 +2,9 @@
 import { Group, Mesh, MeshLambertMaterial } from "three";
 import type { LightingState, SkyConditions, SurfaceKind, WorldUpdate } from "../../core/types";
 import { lightBoost } from "../weather";
-import { createHarbor } from "../harbor/index";
+import { createIslands } from "../harbor/index";
 import { createAirportObjects } from "./airport-objects";
-import { HOME_FIELD, surfaceAt, toWorld, VALLEY_FIELD } from "./airfield";
+import { HOME_FIELD, NORTH_FIELD, surfaceAt, toWorld, VALLEY_FIELD } from "./airfield";
 import { MeshBuilder } from "./builder";
 import { createGround, createWetness } from "./ground";
 import { createLandmarks } from "./landmarks";
@@ -40,16 +40,17 @@ export function createScenery(context: SceneryContext): Scenery {
     const landmarks = createLandmarks(context, obstacles);
     const town = createTown(context, isNearRoad, obstacles);
     const trees = createTrees(context, isNearRoad);
-    const harbor = createHarbor(obstacles);
+    const islands = createIslands(obstacles);
     const lights = createAirportLights(
-        [...objects.lights, ...landmarks.lights, ...harbor.lights],
-        harbor.papi
+        [...objects.lights, ...landmarks.lights, ...islands.lights],
+        islands.papi
     );
     const lamps = createLightPoints(town.lamps, true);
 
     const windsocks = [
         { field: HOME_FIELD, u: -420, v: -88 },
         { field: VALLEY_FIELD, u: -260, v: 84 },
+        { field: NORTH_FIELD, u: -520, v: -95 },
     ].map(({ field, u, v }) => {
         const point = toWorld(field, u, v);
         obstacles.add(
@@ -79,7 +80,7 @@ export function createScenery(context: SceneryContext): Scenery {
     const setWetness = createWetness(ground);
     group.add(ground, objects.group, landmarks.group, town.group, trees.group);
     group.add(
-        harbor.group,
+        islands.group,
         housingMesh,
         lights.group,
         lamps,
@@ -101,7 +102,7 @@ export function createScenery(context: SceneryContext): Scenery {
             updateLightPoints(lamps, lighting.nightFactor, time);
             lamps.visible = lighting.nightFactor > 0.05;
             objects.setNight(lighting.nightFactor);
-            harbor.update(cameraPosition, lighting.nightFactor);
+            islands.update(cameraPosition, lighting.nightFactor);
             town.update(cameraPosition, lighting.nightFactor);
             trees.update(cameraPosition);
             for (const sock of windsocks) {

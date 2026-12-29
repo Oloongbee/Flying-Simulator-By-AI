@@ -1,4 +1,4 @@
-/** The harbor airport's meshes; its lights join the shared light points of the scenery. */
+/** Meshes of the island airports; their lights join the shared light points of the scenery. */
 import {
     AdditiveBlending,
     BufferGeometry,
@@ -9,12 +9,15 @@ import {
     MeshLambertMaterial,
     Vector3,
 } from "three";
+import type { LightSpec, PapiSpec } from "../scenery/lights";
 import type { ObstacleGrid } from "../scenery/obstacles";
 import { makeCanvas, toTexture } from "../scenery/textures";
-import { buildHarborSite, MASTS, signGeometry } from "./buildings";
-import { harborLights } from "./lights";
+import { HARBOR_AIRPORT } from "../layout";
+import { buildIslandSite, MASTS, signGeometry, signTexture } from "./buildings";
+import { buildCauseway } from "./landside";
+import { islandLights } from "./lights";
 import * as plan from "./plan";
-import { createHarborSurfaces } from "./surfaces";
+import { createIslandSurfaces, createMarkings } from "./surfaces";
 
 /** Horizontal distances beyond which the flat surfaces and the built-up parts are dropped. */
 const SURFACE_RANGE = 40000;
@@ -41,11 +44,7 @@ function lightPools(): Mesh {
         for (const index of [0, 1, 2, 0, 2, 3]) {
             const [x, z] = corners[index];
             // Shifted towards the stands, north of each mast.
-            positions.push(
-                plan.CENTRE_EAST + u + x * 65,
-                plan.DECK + 0.03,
-                plan.CENTRE_SOUTH + v - 48 + z * 62
-            );
+            positions.push(u + x * 65, plan.DECK + 0.03, v - 48 + z * 62);
             uvs.push((x + 1) / 2, (z + 1) / 2);
         }
     }
@@ -66,17 +65,17 @@ function lightPools(): Mesh {
     return mesh;
 }
 
-export function createHarbor(obstacles: ObstacleGrid) {
+/** The islands share all geometry and materials but the painted numbers and the name board. */
+export function createIslands(obstacles: ObstacleGrid) {
     const group = new Group();
-    group.name = "harbor";
-    const surfaces = createHarborSurfaces();
-    const site = buildHarborSite(obstacles);
+    group.name = "islands";
+    const surfaces = createIslandSurfaces();
+    const markings = createMarkings();
+    const site = buildIslandSite();
     const buildings = new Group();
 
-    const solid = new Mesh(
-        site.solid.build(),
-        new MeshLambertMaterial({ vertexColors: true, flatShading: true })
-    );
+    const solidMaterial = new MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const solid = new Mesh(site.solid.build(), solidMaterial);
     solid.castShadow = true;
     solid.receiveShadow = true;
 
@@ -93,30 +92,58 @@ export function createHarbor(obstacles: ObstacleGrid) {
             );
     };
     glassMaterial.customProgramCacheKey = () => "harbor-glass";
-    const glass = new Mesh(site.glass.build(), glassMaterial);
-
-    const sign = signGeometry();
-    const signMaterial = new MeshLambertMaterial({
-        map: sign.texture,
-        emissiveMap: sign.texture,
-        emissive: 0xffffff,
-        emissiveIntensity: 0,
-    });
     const pools = lightPools();
-    buildings.add(solid, glass, new Mesh(sign.geometry, signMaterial), pools);
-    group.add(surfaces, buildings);
+    const poolMaterial = pools.material as MeshBasicMaterial;
+    buildings.add(solid, new Mesh(site.glass.build(), glassMaterial), pools);
 
-    const centre = new Vector3(plan.CENTRE_EAST, plan.DECK, plan.CENTRE_SOUTH);
+    const boards = signGeometry();
+    const lights: LightSpec[] = [];
+    const papi: PapiSpec[] = [];
+    const islands = plan.ISLANDS.map((frame) => {
+        const { airport } = frame;
+        const sign = signTexture(airport.name);
+        const signMaterial = new MeshLambertMaterial({
+            map: sign,
+            emissiveMap: sign,
+            emissive: 0xffffff,
+            emissiveIntensity: 0,
+        });
+        const ground = surfaces.clone();
+        ground.add(markings(airport));
+        const built = buildings.clone();
+        built.add(new Mesh(boards, signMaterial));
+        const root = new Group();
+        root.add(ground, built);
+        root.position.set(airport.center.x, 0, airport.center.z);
+        root.rotation.y = frame.yaw;
+        group.add(root);
+        site.addObstacles(frame, obstacles);
+        const own = islandLights(frame);
+        lights.push(...own.lights);
+        papi.push(...own.papi);
+        return { center: airport.center, ground, built, signMaterial };
+    });
+    const bridge = new Mesh(buildCauseway(obstacles).build(), solidMaterial);
+    bridge.castShadow = true;
+    bridge.receiveShadow = true;
+    group.add(bridge);
+
+    const rangeTo = (camera: Vector3, center: Vector3): number =>
+        Math.hypot(camera.x - center.x, camera.z - center.z);
     return {
         group,
-        ...harborLights(),
+        lights,
+        papi,
         update(camera: Vector3, night: number): void {
-            const range = Math.hypot(camera.x - centre.x, camera.z - centre.z);
-            surfaces.visible = range < SURFACE_RANGE;
-            buildings.visible = range < BUILDING_RANGE;
-            pools.visible = night > 0.05;
-            (pools.material as MeshBasicMaterial).opacity = night * 0.55;
-            signMaterial.emissiveIntensity = night * 0.8;
+            for (const { center, ground, built, signMaterial } of islands) {
+                const range = rangeTo(camera, center);
+                ground.visible = range < SURFACE_RANGE;
+                built.visible = range < BUILDING_RANGE;
+                signMaterial.emissiveIntensity = night * 0.8;
+            }
+            bridge.visible = rangeTo(camera, HARBOR_AIRPORT.center) < BUILDING_RANGE;
+            poolMaterial.opacity = night * 0.55;
+            poolMaterial.visible = night > 0.05;
             glow.value = night * 0.75;
         },
     };

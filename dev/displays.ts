@@ -171,6 +171,7 @@ const update: CockpitUpdate = {
     lighting: {} as CockpitUpdate["lighting"],
     delta: 1 / 60,
     airports: AIRPORTS,
+    route: null,
 };
 
 const options = { style, mapCanvas: fakeMap(), mapExtent: WORLD_EXTENT };

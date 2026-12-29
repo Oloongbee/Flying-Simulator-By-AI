@@ -1,5 +1,11 @@
-/** Terminal, tower, hangars, sheds, tanks, stands, causeway and piles of the harbor airport. */
-import { BufferGeometry, Float32BufferAttribute, Matrix4, PlaneGeometry } from "three";
+/** Terminal, tower, hangars, sheds, tanks, stands and piles, in local island coordinates. */
+import {
+    BufferGeometry,
+    Float32BufferAttribute,
+    Matrix4,
+    PlaneGeometry,
+    type Texture,
+} from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MeshBuilder, placement } from "../scenery/builder";
 import type { ObstacleGrid } from "../scenery/obstacles";
@@ -34,8 +40,7 @@ export const PARKED = [
 export class Site {
     readonly solid = new MeshBuilder();
     readonly glass = new MeshBuilder();
-
-    constructor(private readonly obstacles: ObstacleGrid) {}
+    private readonly blocks: [number, number, number, number, number, number][] = [];
 
     /** Box standing at runway coordinates, `base` metres above the apron; optionally solid. */
     box(
@@ -48,15 +53,7 @@ export class Site {
         color: number,
         blocks = false
     ): void {
-        this.solid.box(
-            plan.CENTRE_EAST + u,
-            plan.DECK + base,
-            plan.CENTRE_SOUTH + v,
-            width,
-            height,
-            depth,
-            color
-        );
+        this.solid.box(u, plan.DECK + base, v, width, height, depth, color);
         if (blocks) this.block(u, v, width, depth, base, base + height);
     }
 
@@ -69,9 +66,7 @@ export class Site {
         depth: number,
         color: number
     ): void {
-        const east = plan.CENTRE_EAST + u;
-        const south = plan.CENTRE_SOUTH + v;
-        this.glass.box(east, plan.DECK + base, south, width, height, depth, color);
+        this.glass.box(u, plan.DECK + base, v, width, height, depth, color);
     }
 
     cylinder(
@@ -84,32 +79,25 @@ export class Site {
         color: number,
         sides = 10
     ): void {
-        const east = plan.CENTRE_EAST + u;
-        const south = plan.CENTRE_SOUTH + v;
-        this.solid.cylinder(east, plan.DECK + base, south, bottom, top, height, color, sides);
+        this.solid.cylinder(u, plan.DECK + base, v, bottom, top, height, color, sides);
     }
 
     block(u: number, v: number, width: number, depth: number, low: number, high: number): void {
-        this.obstacles.add(
-            plan.CENTRE_EAST + u,
-            plan.CENTRE_SOUTH + v,
-            width,
-            depth,
-            0,
-            plan.DECK + low,
-            plan.DECK + high
-        );
+        this.blocks.push([u, v, width, depth, low, high]);
+    }
+
+    /** Registers everything solid at the place of one island. */
+    addObstacles(island: plan.IslandFrame, obstacles: ObstacleGrid): void {
+        for (const [u, v, width, depth, low, high] of this.blocks) {
+            const { east, south } = plan.islandToWorld(island, u, v);
+            const [bottom, top] = [plan.DECK + low, plan.DECK + high];
+            obstacles.add(east, south, width, depth, island.yaw, bottom, top);
+        }
     }
 
     /** Runs `draw` with the builder's frame at (u, v), turned to a compass heading. */
     placed(u: number, v: number, heading: number, scale: number, draw: () => void): void {
-        const frame = placement(
-            plan.CENTRE_EAST + u,
-            plan.DECK,
-            plan.CENTRE_SOUTH + v,
-            0,
-            (-heading * Math.PI) / 180
-        );
+        const frame = placement(u, plan.DECK, v, 0, (-heading * Math.PI) / 180);
         this.solid.frame.copy(frame.multiply(new Matrix4().makeScale(scale, scale, scale)));
         draw();
         this.solid.frame.identity();
@@ -134,11 +122,7 @@ function curvedRoof(
         const t = j / across;
         const wave = 1 + 0.25 * Math.sin((u - uMin) / 26);
         const height = eaves + rise * Math.sin(Math.PI * t) * wave;
-        return [
-            plan.CENTRE_EAST + u,
-            plan.DECK + height,
-            plan.CENTRE_SOUTH + vMin + (vMax - vMin) * t,
-        ];
+        return [u, plan.DECK + height, vMin + (vMax - vMin) * t];
     };
     const positions: number[] = [];
     for (let i = 0; i < along; i++) {
@@ -250,16 +234,7 @@ function tower(site: Site): void {
     site.box(u, v, 0, 24, 8, 18, 0xc9ccce);
     site.cylinder(u, v, 8, 5, 3.6, 49, 0xd8dbdc, 12);
     site.cylinder(u, v, 57, 4.4, 7.4, 2, 0x8d9296, 12);
-    site.glass.cylinder(
-        plan.CENTRE_EAST + u,
-        plan.DECK + 59,
-        plan.CENTRE_SOUTH + v,
-        6.6,
-        7.8,
-        5,
-        0x2c4c60,
-        12
-    );
+    site.glass.cylinder(u, plan.DECK + 59, v, 6.6, 7.8, 5, 0x2c4c60, 12);
     site.cylinder(u, v, 64, 8.4, 7, 1.4, 0x555a5e, 12);
     site.cylinder(u, v, 65.4, 2.4, 1.6, 1.6, 0xb03a2a, 8);
     site.box(u, v, 67, 0.2, TOWER.height - 67, 0.2, 0xcccccc);
@@ -314,8 +289,8 @@ function fuelFarm(site: Site): void {
     for (const u of [1055, 1145]) site.box(u, 585, 0, 1, 1.4, 94, 0x9a948a, true);
 }
 
-export function buildHarborSite(obstacles: ObstacleGrid): Site {
-    const site = new Site(obstacles);
+export function buildIslandSite(): Site {
+    const site = new Site();
     terminal(site);
     piers(site);
     stands(site);
@@ -324,15 +299,22 @@ export function buildHarborSite(obstacles: ObstacleGrid): Site {
     hangar(site, 300, 0xb3342c);
     cargo(site);
     fuelFarm(site);
-    buildLandside(site, obstacles);
+    buildLandside(site);
     return site;
 }
 
-/** The name on the terminal, readable from the apron and from the landside. */
-export function signGeometry(): {
-    geometry: BufferGeometry;
-    texture: ReturnType<typeof toTexture>;
-} {
+/** Boards for the name on the terminal, readable from the apron and from the landside. */
+export function signGeometry(): BufferGeometry {
+    const faces = [
+        [TERMINAL.vFront - 6, Math.PI],
+        [TERMINAL.vBack + 7, 0],
+    ].map(([v, turn]) =>
+        new PlaneGeometry(112, 14).applyMatrix4(placement(-700, plan.DECK + 24, v, 0, turn))
+    );
+    return mergeGeometries(faces);
+}
+
+export function signTexture(name: string): Texture {
     const { canvas, paint } = makeCanvas(1024, 128);
     paint.fillStyle = "#12355c";
     paint.fillRect(0, 0, 1024, 128);
@@ -340,15 +322,6 @@ export function signGeometry(): {
     paint.font = "700 100px sans-serif";
     paint.textAlign = "center";
     paint.textBaseline = "middle";
-    paint.fillText("沧 海 国 际 机 场", 512, 68);
-    const east = plan.CENTRE_EAST - 700;
-    const faces = [
-        [TERMINAL.vFront - 6, Math.PI],
-        [TERMINAL.vBack + 7, 0],
-    ].map(([v, turn]) =>
-        new PlaneGeometry(112, 14).applyMatrix4(
-            placement(east, plan.DECK + 24, plan.CENTRE_SOUTH + v, 0, turn)
-        )
-    );
-    return { geometry: mergeGeometries(faces), texture: toTexture(canvas, false) };
+    paint.fillText([...name].join(" "), 512, 68);
+    return toTexture(canvas, false);
 }

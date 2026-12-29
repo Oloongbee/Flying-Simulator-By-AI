@@ -1,6 +1,6 @@
 /** Car park, road bridge to the mainland and the piles of the approach lights. */
 import { BoxGeometry } from "three";
-import { placement } from "../scenery/builder";
+import { MeshBuilder, placement } from "../scenery/builder";
 import { addCar } from "../scenery/models";
 import type { ObstacleGrid } from "../scenery/obstacles";
 import { createRandom } from "../scenery/random";
@@ -20,8 +20,9 @@ function carPark(site: Site): void {
     site.block(-700, 730, 430, 76, 0, 1.6);
 }
 
-/** Road bridge from the island to the mainland. */
-function causeway(site: Site, obstacles: ObstacleGrid): void {
+/** Road bridge from the harbor island to the mainland, in world coordinates. */
+export function buildCauseway(obstacles: ObstacleGrid): MeshBuilder {
+    const solid = new MeshBuilder();
     const coast = plan.CAUSEWAY[plan.CAUSEWAY.length - 1][1];
     const deckAt = (south: number): number => 3.5 + Math.min(1, (south - coast) / 300) * 4.5;
     for (let i = 0; i + 1 < plan.CAUSEWAY.length; i++) {
@@ -55,16 +56,17 @@ function causeway(site: Site, obstacles: ObstacleGrid): void {
                 [0.4, 1, 6.8, 0.5, 0xc9c6bc],
             ]) {
                 const { geometry, turn } = along(width, height, side, lift);
-                site.solid.add(geometry, color, turn);
+                solid.add(geometry, color, turn);
             }
             obstacles.add(east, south, 14, length, yaw, 0, top - 0.3);
             for (const offset of [-0.25, 0.25]) {
                 const x = east + Math.sin(yaw) * length * offset;
                 const z = south + Math.cos(yaw) * length * offset;
-                site.solid.box(x, -4, z, 9, top + 2.8, 2.5, 0x9a9890, yaw);
+                solid.box(x, -4, z, 9, top + 2.8, 2.5, 0x9a9890, yaw);
             }
         }
     }
+    return solid;
 }
 
 /** Piles carrying the approach lights over the water, 900 m before each threshold. */
@@ -83,8 +85,7 @@ function approachPiles(site: Site): void {
     }
 }
 
-export function buildLandside(site: Site, obstacles: ObstacleGrid): void {
+export function buildLandside(site: Site): void {
     carPark(site);
-    causeway(site, obstacles);
     approachPiles(site);
 }

@@ -56,7 +56,7 @@ export class Game {
     private readonly gamepad = new GamepadInput();
     readonly audio = new GameAudio();
     readonly hud = new Hud();
-    private readonly map = new MapOverlay();
+    private readonly map: MapOverlay;
     private readonly guidance = new GuidanceFrames();
     private readonly cable = new CableView();
     private readonly alerts = new FlightAlerts();
@@ -83,6 +83,13 @@ export class Game {
             quit: () => this.showMainMenu(),
             settingsChanged: () => this.applySettings(),
         });
+        this.map = new MapOverlay({
+            chooseAirport: (airport) => this.session.route.setAirport(airport, this.session.state),
+            choosePoint: (east, south) =>
+                this.session.route.setPoint({ east, south }, this.session.state),
+            cancel: () => this.session.route.clear(this.session.state),
+            close: () => this.toggleMap(),
+        });
         root.append(
             this.white,
             this.greyOut.root,
@@ -91,7 +98,7 @@ export class Game {
             this.menus.root,
             this.loadingNote.root
         );
-        this.map.setWorld(world.mapCanvas, world.mapExtent);
+        this.map.setWorld(world.mapCanvas, world.mapExtent, world.airports);
         world.scene.add(this.guidance.group, this.cable.group);
         this.pointer = new PointerInput(canvas, {
             enabled: () => this.flying && !this.paused && this.menus.current === "none",
@@ -191,7 +198,8 @@ export class Game {
         const spec = AIRCRAFT_SPECS[setup.aircraft];
         this.session = new Session(this.world, setup, {
             onTouchdown: (sinkRate) => this.audio.touchdown(sinkRate),
-            onNotice: (text) => this.hud.showHint(text, 3),
+            onNotice: (text) => this.hud.showHint(text, 4),
+            onTargetChanged: (target) => this.guidance.place(target, spec),
         });
         setCloudAnchors(this.session.glider?.clouds ?? null);
         this.rig.setAircraft(spec);
@@ -223,7 +231,7 @@ export class Game {
             : isLight(this.session.spec)
               ? ""
               : "　J 起落架　Z 自动驾驶";
-        this.hud.showHint(`P 暂停和操作说明　C 切换视角　M 鼠标驾驶盘　H 平视信息${extra}`, 10);
+        this.hud.showHint(`P 暂停和操作说明　C 切换视角　N 地图和目的地　H 平视信息${extra}`, 10);
         this.setPaused(false);
         // Drop focus from the menu button so Space brakes instead of clicking it.
         (document.activeElement as HTMLElement | null)?.blur();
@@ -346,6 +354,7 @@ export class Game {
                 lighting: world.lighting,
                 delta: step,
                 airports: world.airports,
+                route: session.route.route?.points ?? null,
             });
         }
         this.worldSync.update(this.world, this.session, this.rig, step);
@@ -383,7 +392,8 @@ export class Game {
         this.hud.updateData(state, controls, setup.weather, this.session.glider?.vario.value);
         this.hud.setAutoflight(spec.autoflight ? autoflight.state : null, autoflight.goingAround);
         this.hud.setCoach(coaching.message, coaching.warning);
-        if (this.mapOpen) this.map.draw(state, setup.target);
+        const { route } = this.session;
+        if (this.mapOpen) this.map.draw({ spec, state, target: setup.target, route });
     }
 
     private checkOutcome(): void {
@@ -407,7 +417,9 @@ export class Game {
             tracker.landed &&
             !tracker.delivered &&
             state.onGround &&
-            state.groundSpeed < 10
+            state.groundSpeed < 10 &&
+            // The automatic braking ends at a standstill.
+            this.session.route.stage !== "rollout"
         ) {
             this.showLanding();
         }

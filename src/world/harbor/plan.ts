@@ -1,12 +1,11 @@
 /**
- * Pure layout of the harbor airport: island shape, paved areas and the causeway.
- * Local coordinates: u metres east of the runway centre, v metres south of it.
+ * Pure layout of the island airports: island shape, paved areas and the harbor's causeway.
+ * Local coordinates: u metres along the first runway direction, v metres to its right. At the
+ * harbor these are east and south.
  */
-import type { SurfaceKind } from "../../core/types";
-import { HARBOR_AIRPORT, HARBOR_ISLAND } from "../layout";
+import type { Airport, SurfaceKind } from "../../core/types";
+import { HARBOR_AIRPORT, ISLAND, ISLAND_AIRPORTS } from "../layout";
 
-export const CENTRE_EAST = HARBOR_AIRPORT.center.x;
-export const CENTRE_SOUTH = HARBOR_AIRPORT.center.z;
 export const DECK = HARBOR_AIRPORT.elevation;
 
 /** Rock revetment: metres outwards to the waterline and to its foot, and its slope. */
@@ -52,14 +51,14 @@ export const APRONS: Area[] = [
 ];
 
 export const CAR_PARK = area(-920, -480, 675, 785);
-export const ACCESS_ROAD = area(-1100, HARBOR_ISLAND.east, 813, 827);
+export const ACCESS_ROAD = area(-1100, ISLAND.uMax, 813, 827);
 
-export const STAND_V = HARBOR_AIRPORT.parking.position.z - CENTRE_SOUTH;
-export const PLAYER_STAND_U = HARBOR_AIRPORT.parking.position.x - CENTRE_EAST;
+export const STAND_V = HARBOR_AIRPORT.parking.position.z - HARBOR_AIRPORT.center.z;
+export const PLAYER_STAND_U = HARBOR_AIRPORT.parking.position.x - HARBOR_AIRPORT.center.x;
 
-/** Deck centreline from the island's east edge to the mainland, world [east, south]. */
+/** Deck centreline from the harbor island's east edge to the mainland, world [east, south]. */
 export const CAUSEWAY: ReadonlyArray<[number, number]> = [
-    [CENTRE_EAST + HARBOR_ISLAND.east, CENTRE_SOUTH + 820],
+    [HARBOR_AIRPORT.center.x + ISLAND.uMax, HARBOR_AIRPORT.center.z + 820],
     [8900, 11320],
     [9180, 11180],
     [9300, 10880],
@@ -104,16 +103,57 @@ export function isOnShoreRoad(east: number, south: number): boolean {
     });
 }
 
-/** Metres outside the flat island rectangle, 0 inside it. */
-export function islandDistance(east: number, south: number): number {
-    const u = east - CENTRE_EAST;
-    const v = south - CENTRE_SOUTH;
-    const outsideU = Math.max(HARBOR_ISLAND.west - u, u - HARBOR_ISLAND.east, 0);
-    const outsideV = Math.max(HARBOR_ISLAND.north - v, v - HARBOR_ISLAND.south, 0);
-    return Math.hypot(outsideU, outsideV);
+/** World position and direction of one island. */
+export interface IslandFrame {
+    airport: Airport;
+    /** Unit vector of the local u axis; v is a quarter turn to its right. */
+    forwardEast: number;
+    forwardSouth: number;
+    /** three.js rotation.y that maps local +X to +u and local +Z to +v. */
+    yaw: number;
 }
 
-/** Ground height of the island above sea level, or null where the sea or mainland applies. */
+export const ISLANDS: IslandFrame[] = ISLAND_AIRPORTS.map((airport) => {
+    const radians = (airport.ends[0].heading * Math.PI) / 180;
+    const forwardEast = Math.sin(radians);
+    const forwardSouth = -Math.cos(radians);
+    return { airport, forwardEast, forwardSouth, yaw: Math.atan2(-forwardSouth, forwardEast) };
+});
+
+export function islandToWorld(
+    { airport, forwardEast, forwardSouth }: IslandFrame,
+    u: number,
+    v: number
+): { east: number; south: number } {
+    return {
+        east: airport.center.x + u * forwardEast - v * forwardSouth,
+        south: airport.center.z + u * forwardSouth + v * forwardEast,
+    };
+}
+
+const spot = { u: 0, v: 0, distance: Infinity };
+
+/** Nearest island: local coordinates and metres outside its flat rectangle, 0 inside it. */
+function nearestIsland(east: number, south: number): typeof spot {
+    spot.distance = Infinity;
+    for (const { airport, forwardEast, forwardSouth } of ISLANDS) {
+        const dx = east - airport.center.x;
+        const dz = south - airport.center.z;
+        const u = dx * forwardEast + dz * forwardSouth;
+        const v = -dx * forwardSouth + dz * forwardEast;
+        const outsideU = Math.max(ISLAND.uMin - u, u - ISLAND.uMax, 0);
+        const outsideV = Math.max(ISLAND.vMin - v, v - ISLAND.vMax, 0);
+        const distance = Math.hypot(outsideU, outsideV);
+        if (distance < spot.distance) Object.assign(spot, { u, v, distance });
+    }
+    return spot;
+}
+
+export function islandDistance(east: number, south: number): number {
+    return nearestIsland(east, south).distance;
+}
+
+/** Ground height of an island above sea level, or null where the sea or mainland applies. */
 export function harborHeight(east: number, south: number): number | null {
     const distance = islandDistance(east, south);
     return distance < SHORE_WIDTH ? DECK - distance * SHORE_SLOPE : null;
@@ -123,11 +163,9 @@ const within = (rect: Area, u: number, v: number): boolean =>
     u >= rect.uMin && u <= rect.uMax && v >= rect.vMin && v <= rect.vMax;
 
 export function harborSurface(east: number, south: number): SurfaceKind | null {
-    const distance = islandDistance(east, south);
+    const { u, v, distance } = nearestIsland(east, south);
     if (distance >= SHORE_WIDTH) return null;
     if (distance > 0) return "rough";
-    const u = east - CENTRE_EAST;
-    const v = south - CENTRE_SOUTH;
     if (within(RUNWAY, u, v)) return "runway";
     const paved = [RUNWAY_SHOULDER, ...TAXIWAYS, ...APRONS, CAR_PARK, ACCESS_ROAD];
     return paved.some((rect) => within(rect, u, v)) ? "taxiway" : "grass";

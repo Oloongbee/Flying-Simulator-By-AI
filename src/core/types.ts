@@ -245,6 +245,8 @@ export interface Airport {
     runwayWidth: number;
     /** First entry is the main landing direction. */
     ends: [RunwayEnd, RunwayEnd];
+    /** Index of the only end that can be landed on, where terrain closes the other one. */
+    landingEnd?: 0 | 1;
     /** Longest aircraft class the airport accepts. */
     maximumClass: AircraftClass;
     /** A parking position on the apron and the heading the aircraft faces there. */
@@ -484,6 +486,8 @@ export interface CockpitUpdate {
     lighting: LightingState;
     delta: number;
     airports: Airport[];
+    /** Way to the chosen destination in world metres; null without one. */
+    route: ReadonlyArray<{ east: number; south: number }> | null;
 }
 
 export interface CockpitControl {

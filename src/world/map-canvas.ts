@@ -1,13 +1,6 @@
 /** North-up shaded relief chart of the island. */
-import { CAUSEWAY, SHORE_ROAD } from "./harbor/plan";
-import {
-    AIRPORTS,
-    CITY_CENTER,
-    HARBOR_AIRPORT,
-    HARBOR_ISLAND,
-    HEIGHTMAP_SIZE,
-    WORLD_EXTENT,
-} from "./layout";
+import { CAUSEWAY, ISLANDS, SHORE_ROAD } from "./harbor/plan";
+import { AIRPORTS, HEIGHTMAP_SIZE, ISLAND, WORLD_EXTENT } from "./layout";
 import { CELL_SIZE, type TerrainData } from "./terrain-data";
 
 const LAND_STOPS: ReadonlyArray<[number, number, number, number]> = [
@@ -85,26 +78,17 @@ export function createMapCanvas(terrain: TerrainData): HTMLCanvasElement {
     context.beginPath();
     for (const [east, south] of CAUSEWAY) context.lineTo(toPixel(east), toPixel(south));
     context.stroke();
-    const { west, east, north, south } = HARBOR_ISLAND;
-    const { center } = HARBOR_AIRPORT;
     context.fillStyle = "#a9a684";
-    context.fillRect(
-        toPixel(center.x + west),
-        toPixel(center.z + north),
-        ((east - west) / WORLD_EXTENT) * size,
-        ((south - north) / WORLD_EXTENT) * size
-    );
+    for (const { airport, yaw } of ISLANDS) {
+        const scale = size / WORLD_EXTENT;
+        const { uMin, uMax, vMin, vMax } = ISLAND;
+        context.save();
+        context.translate(toPixel(airport.center.x), toPixel(airport.center.z));
+        context.rotate(-yaw);
+        context.fillRect(uMin * scale, vMin * scale, (uMax - uMin) * scale, (vMax - vMin) * scale);
+        context.restore();
+    }
 
-    context.font = "600 15px sans-serif";
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    const label = (text: string, x: number, y: number): void => {
-        context.lineWidth = 3.5;
-        context.strokeStyle = "rgba(255, 252, 240, 0.9)";
-        context.strokeText(text, x, y);
-        context.fillStyle = "#1c2026";
-        context.fillText(text, x, y);
-    };
     for (const airport of AIRPORTS) {
         const [first, second] = airport.ends;
         context.strokeStyle = "#111418";
@@ -114,8 +98,6 @@ export function createMapCanvas(terrain: TerrainData): HTMLCanvasElement {
         context.moveTo(toPixel(first.threshold.x), toPixel(first.threshold.z));
         context.lineTo(toPixel(second.threshold.x), toPixel(second.threshold.z));
         context.stroke();
-        label(airport.name, toPixel(airport.center.x), toPixel(airport.center.z) - 20);
     }
-    label("青屿城", toPixel(CITY_CENTER.east), toPixel(CITY_CENTER.south) - 24);
     return canvas;
 }

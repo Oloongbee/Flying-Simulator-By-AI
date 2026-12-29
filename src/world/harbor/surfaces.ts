@@ -1,4 +1,4 @@
-/** Island top, rock revetment, pavements and painted markings of the harbor airport. */
+/** Island top, rock revetment, pavements and painted markings of an island airport. */
 import {
     BufferGeometry,
     Color,
@@ -8,7 +8,8 @@ import {
     MeshLambertMaterial,
     type Texture,
 } from "three";
-import { HARBOR_AIRPORT, HARBOR_ISLAND } from "../layout";
+import type { Airport } from "../../core/types";
+import { ISLAND } from "../layout";
 import { createRandom } from "../scenery/random";
 import {
     ASPHALT_STYLE,
@@ -31,7 +32,7 @@ class Sheet {
     quad(corners: number[][], uvs: number[][], tint: Color | number[]): void {
         for (const index of [0, 1, 2, 0, 2, 3]) {
             const [u, v, height] = corners[index];
-            this.positions.push(plan.CENTRE_EAST + u, height, plan.CENTRE_SOUTH + v);
+            this.positions.push(u, height, v);
             this.uvs.push(...uvs[index]);
             const color = tint instanceof Color ? tint : new Color().setScalar(tint[index]);
             this.colors.push(color.r, color.g, color.b);
@@ -109,7 +110,7 @@ function speckle(seed: number, blobs: number, radius: number, contrast: number):
 
 function revetment(): Mesh {
     const sheet = new Sheet();
-    const { west, east, north, south } = HARBOR_ISLAND;
+    const { uMin: west, uMax: east, vMin: north, vMax: south } = ISLAND;
     // Outline of the flat top with the outward direction at each point, corners rounded.
     const outline: number[][] = [];
     const sides = [
@@ -165,10 +166,10 @@ function revetment(): Mesh {
     return sheet.mesh(material(speckle(5, 500, 14, 150), 0));
 }
 
-/** Quarters of one canvas: designators "09" and "27", tyre rubber and solid paint. */
-function decalAtlas(): Texture {
+/** Quarters of one canvas: both runway designators, tyre rubber and solid paint. */
+function decalAtlas(airport: Airport): Texture {
     const { canvas, paint } = makeCanvas(1024, 1024);
-    HARBOR_AIRPORT.ends.forEach((end, index) => {
+    airport.ends.forEach((end, index) => {
         const digits = designatorTexture(end.designator);
         paint.drawImage(digits.image as HTMLCanvasElement, index * 512, 0);
         digits.dispose();
@@ -221,7 +222,7 @@ function markings(): Sheet {
             WHITE
         );
     };
-    const half = HARBOR_AIRPORT.runwayLength / 2;
+    const half = plan.RUNWAY.uMax;
     for (let start = -half + 90; start < half - 120; start += 50) {
         box(start + 15, 0, 30, 0.9);
     }
@@ -230,7 +231,7 @@ function markings(): Sheet {
             box(start + 50, side * 29, 100, 0.9);
         }
     }
-    HARBOR_AIRPORT.ends.forEach((_, endIndex) => {
+    for (const endIndex of [0, 1]) {
         const direction = endIndex === 0 ? 1 : -1;
         const at = (distance: number): number => direction * (distance - half);
         for (const side of [-1, 1]) {
@@ -253,7 +254,7 @@ function markings(): Sheet {
         const left = endIndex * 0.5;
         picture(at(48), at(66), direction * 9, [left, 0.5, left + 0.5, 1]);
         picture(at(180), at(960), direction * 15, [0, 0, 0.25, 0.5]);
-    });
+    }
     taxiMarkings(box);
     return sheet;
 }
@@ -296,11 +297,10 @@ function taxiMarkings(
     }
 }
 
-export function createHarborSurfaces(): Group {
+export function createIslandSurfaces(): Group {
     const group = new Group();
     const grass = new Sheet();
-    const { west, east, north, south } = HARBOR_ISLAND;
-    grass.area({ uMin: west, uMax: east, vMin: north, vMax: south }, 34, new Color(0x8d9a5c));
+    grass.area(ISLAND, 34, new Color(0x8d9a5c));
     const asphalt = new Sheet();
     const shoulder = new Color(0xa6a298);
     asphalt.area(plan.RUNWAY_SHOULDER, 24, shoulder, 0.004);
@@ -324,8 +324,18 @@ export function createHarborSurfaces(): Group {
         grass.mesh(material(speckle(3, 2600, 3, 110), 0)),
         revetment(),
         asphalt.mesh(material(pavementTexture({ ...ASPHALT_STYLE, seams: 2 }, 11), 2), 1),
-        concrete.mesh(material(pavementTexture({ ...CONCRETE_STYLE, seams: 3 }, 23), 3), 2),
-        markings().mesh(material(decalAtlas(), 4, true), 6)
+        concrete.mesh(material(pavementTexture({ ...CONCRETE_STYLE, seams: 3 }, 23), 3), 2)
     );
     return group;
+}
+
+/** Painted markings; the islands share the geometry and differ in the designators. */
+export function createMarkings(): (airport: Airport) => Mesh {
+    const { geometry } = markings().mesh(new MeshLambertMaterial());
+    return (airport) => {
+        const mesh = new Mesh(geometry, material(decalAtlas(airport), 4, true));
+        mesh.renderOrder = 6;
+        mesh.receiveShadow = true;
+        return mesh;
+    };
 }

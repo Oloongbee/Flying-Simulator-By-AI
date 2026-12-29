@@ -1,6 +1,12 @@
 /** Lambert material patched with heightmap displacement and procedural ground colouring. */
 import { MeshLambertMaterial, type Texture } from "three";
-import { HEIGHTMAP_SIZE, HOME_FLAT_RADIUS, VALLEY_AIRPORT, VALLEY_FLAT_RADIUS } from "./layout";
+import {
+    HEIGHTMAP_SIZE,
+    HOME_FLAT_RADIUS,
+    NORTH_AIRPORT,
+    VALLEY_AIRPORT,
+    VALLEY_FLAT_RADIUS,
+} from "./layout";
 import { WORLD_EXTENT } from "./layout";
 import { CELL_SIZE, GRID_ORIGIN } from "./terrain-data";
 import { MORPH_END, MORPH_START } from "./terrain-mesh";
@@ -59,6 +65,7 @@ export function createTerrainMaterial(textures: TerrainTextures): MeshLambertMat
                 #define HOME_RADIUS ${HOME_FLAT_RADIUS.toFixed(1)}
                 #define VALLEY_RADIUS ${VALLEY_FLAT_RADIUS.toFixed(1)}
                 const vec2 VALLEY_FIELD = vec2(${VALLEY_AIRPORT.center.x.toFixed(1)}, ${VALLEY_AIRPORT.center.z.toFixed(1)});
+                const vec2 NORTH_FIELD = vec2(${NORTH_AIRPORT.center.x.toFixed(1)}, ${NORTH_AIRPORT.center.z.toFixed(1)});
                 ${TERRAIN_COLOR_GLSL}`
             )
             .replace(

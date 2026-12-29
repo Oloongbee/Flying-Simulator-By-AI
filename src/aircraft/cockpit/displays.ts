@@ -48,6 +48,13 @@ function drawMap(
     draw.translate(-state.position.x, -state.position.z);
     draw.drawImage(map, -extent / 2, -extent / 2, extent, extent);
     for (const airport of airports) drawRunway(draw, airport, pixelsPerMetre);
+    if (update.route) {
+        draw.strokeStyle = "#ff5bf0";
+        draw.lineWidth = 5 / pixelsPerMetre;
+        draw.beginPath();
+        for (const point of update.route) draw.lineTo(point.east, point.south);
+        draw.stroke();
+    }
     draw.restore();
 
     draw.fillStyle = "#fff";

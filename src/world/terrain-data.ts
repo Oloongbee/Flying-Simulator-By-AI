@@ -1,11 +1,13 @@
 /** Heightmap, land cover and ground queries. Pure TypeScript so physics tests can run it in Node. */
 import { yieldToPage } from "../core/yield";
-import type { SurfaceKind } from "../core/types";
+import type { Airport, SurfaceKind } from "../core/types";
 import {
     CITY_CENTER,
     HEIGHTMAP_SIZE,
     HOME_AIRPORT,
     HOME_FLAT_RADIUS,
+    NORTH_AIRPORT,
+    NORTH_FLAT_RADIUS,
     SEA_LEVEL,
     VALLEY_AIRPORT,
     VALLEY_FLAT_RADIUS,
@@ -50,6 +52,9 @@ function bilinear(grid: Float32Array | Uint8Array, east: number, south: number):
     return near + (far - near) * tz;
 }
 
+const distanceTo = ({ center }: Airport, east: number, south: number): number =>
+    Math.hypot(east - center.x, south - center.z);
+
 function urbanValue(east: number, south: number, height: number): number {
     if (height < 2) return 0;
     const cityRange = Math.hypot(east - CITY_CENTER.east, south - CITY_CENTER.south);
@@ -67,8 +72,8 @@ function forestValue(east: number, south: number, height: number, slope: number)
     if (height < 3.5) return 0;
     if (Math.hypot(east, south) < HOME_FLAT_RADIUS * 0.75) return 0;
     if (Math.abs(south) < 450 && Math.abs(east) < 5000) return 0;
-    const valleyRange = Math.hypot(east - VALLEY_AIRPORT.center.x, south - VALLEY_AIRPORT.center.z);
-    if (valleyRange < VALLEY_FLAT_RADIUS * 0.8) return 0;
+    if (distanceTo(VALLEY_AIRPORT, east, south) < VALLEY_FLAT_RADIUS * 0.8) return 0;
+    if (distanceTo(NORTH_AIRPORT, east, south) < NORTH_FLAT_RADIUS) return 0;
     const valley = valleyPosition(east, south);
     if (valley.distance < VALLEY_HALF_WIDTH * 0.7 && valley.along < 7000) return 0;
     const patches =
@@ -111,7 +116,7 @@ function* generate(): Generator<number, TerrainData> {
         if (row % 128 === 127) yield 0.75 + (0.25 * row) / size;
     }
 
-    // The island is analytic and has its own mesh; the heightmap under it stays sea floor.
+    // The islands are analytic and have their own mesh; the heightmap under them stays sea floor.
     const heightAt = (east: number, south: number): number =>
         harborHeight(east, south) ?? Math.max(SEA_LEVEL, bilinear(heights, east, south));
 
@@ -120,12 +125,9 @@ function* generate(): Generator<number, TerrainData> {
         if (island) return island;
         const height = bilinear(heights, east, south);
         if (height <= SEA_LEVEL + 0.05) return "water";
-        const onAirfield =
-            Math.hypot(east - HOME_AIRPORT.center.x, south - HOME_AIRPORT.center.z) <
-                HOME_FLAT_RADIUS ||
-            Math.hypot(east - VALLEY_AIRPORT.center.x, south - VALLEY_AIRPORT.center.z) <
-                VALLEY_FLAT_RADIUS;
-        if (onAirfield) return "grass";
+        if (distanceTo(HOME_AIRPORT, east, south) < HOME_FLAT_RADIUS) return "grass";
+        if (distanceTo(VALLEY_AIRPORT, east, south) < VALLEY_FLAT_RADIUS) return "grass";
+        if (distanceTo(NORTH_AIRPORT, east, south) < NORTH_FLAT_RADIUS) return "grass";
         const slope = Math.hypot(
             bilinear(heights, east + 24, south) - bilinear(heights, east - 24, south),
             bilinear(heights, east, south + 24) - bilinear(heights, east, south - 24)

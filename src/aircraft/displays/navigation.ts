@@ -114,6 +114,12 @@ export function createNavigationPainter(options: DisplayOptions) {
                 second.threshold.z
             );
         }
+        if (update.route) {
+            stroke(context, COLOR.magenta, 5 * pixel);
+            context.beginPath();
+            for (const point of update.route) context.lineTo(point.east, point.south);
+            context.stroke();
+        }
         context.restore();
         // Names stay upright.
         const cosine = Math.cos(state.heading * radians);

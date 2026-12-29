@@ -1,7 +1,7 @@
 /** Airport-local frames and the paved layout shared by meshes, surfaceAt and tree exclusion. */
 import type { Airport, SurfaceKind } from "../../core/types";
 import { islandDistance } from "../harbor/plan";
-import { HOME_AIRPORT, VALLEY_AIRPORT } from "../layout";
+import { HOME_AIRPORT, NORTH_AIRPORT, VALLEY_AIRPORT } from "../layout";
 
 export interface Rect {
     uMin: number;
@@ -98,7 +98,19 @@ export const VALLEY_FIELD = makeAirfield({
     facilityDepth: 190,
 });
 
-export const AIRFIELDS: Airfield[] = [HOME_FIELD, VALLEY_FIELD];
+export const NORTH_FIELD = makeAirfield({
+    airport: NORTH_AIRPORT,
+    side: 1,
+    taxiOffset: 130,
+    taxiWidth: 18,
+    connectors: [-1180, 0, 1180],
+    stubU: -90,
+    apronU: [-240, 120],
+    apronV: [175, 300],
+    facilityDepth: 380,
+});
+
+export const AIRFIELDS: Airfield[] = [HOME_FIELD, VALLEY_FIELD, NORTH_FIELD];
 
 export function toWorld(field: Airfield, u: number, v: number): { east: number; south: number } {
     const { center } = field.airport;
@@ -130,7 +142,7 @@ export function surfaceAt(east: number, south: number): SurfaceKind | null {
     for (const field of AIRFIELDS) {
         const { u, v } = toLocal(field, east, south);
         const halfLength = field.airport.runwayLength / 2;
-        if (Math.abs(u) > halfLength + 100 || Math.abs(v) > 300) {
+        if (Math.abs(u) > halfLength + 100 || Math.abs(v) > 320) {
             continue;
         }
         if (Math.abs(u) <= halfLength && Math.abs(v) <= field.airport.runwayWidth / 2) {

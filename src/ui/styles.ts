@@ -85,8 +85,16 @@ td.value { text-align: right; color: var(--amber); font-size: 16px; white-space:
 .hint { position: fixed; left: 14px; bottom: 14px; color: var(--text); background: rgba(12, 14, 15, .7);
     padding: 4px 10px; border-radius: 4px; font-size: 12px; }
 .map { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-    background: rgba(8, 9, 10, .6); }
-.map canvas { border: 1px solid var(--line); background: var(--panel); }
+    gap: 14px; background: rgba(8, 9, 10, .6); pointer-events: auto; }
+.map canvas { border: 1px solid var(--line); background: var(--panel); cursor: crosshair; }
+.map .route { width: 280px; max-height: calc(100vh - 40px); overflow: auto; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; }
+.map .places { display: grid; gap: 6px; margin-bottom: 12px; }
+.map .card { padding: 5px 10px; }
+.map .card.refused strong { color: var(--dim); }
+.map .summary { margin-bottom: 6px; }
+.map .summary.refused { color: var(--red); }
+.button:disabled { opacity: .45; cursor: default; border-color: var(--line); }
 @media (max-width: 1100px) { .gauge { min-width: 58px; padding: 3px 7px; } .main .sheet { width: 600px; }
     .screen { padding: 12px; } }
 @media (max-height: 860px) { .main .sheet { padding: 8px 16px; } .main h1 { font-size: 20px; }

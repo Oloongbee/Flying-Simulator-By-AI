@@ -8,7 +8,7 @@ const AIMING_POINT = 300;
 const GLIDE_SLOPE = 3;
 const GLIDE_SCALE = 0.7;
 /** Feet per minute towards a selected altitude. */
-const RATES = {
+export const CLIMB_RATES = {
     c172: [500, 500],
     ask21: [500, 500],
     f16: [4000, 3000],
@@ -192,7 +192,7 @@ export class Guidance {
 
     /** Vertical speed in m/s towards the selected altitude. */
     private selectedClimb(state: AutoflightState, aircraft: AircraftState): number {
-        const [up, down] = RATES[this.spec.id];
+        const [up, down] = CLIMB_RATES[this.spec.id];
         const error = state.targetAltitude * FOOT - aircraft.altitude;
         const capture = 0.1 * error;
         let climb = clamp(capture, (-down * FOOT) / 60, (up * FOOT) / 60);
@@ -223,7 +223,7 @@ export class Guidance {
             state.targetVerticalSpeed = Math.round(climb / 100) * 100;
         } else if (state.verticalMode !== "verticalSpeed") {
             state.verticalMode = "altitude";
-            const [up, down] = RATES[this.spec.id];
+            const [up, down] = CLIMB_RATES[this.spec.id];
             const climb = (this.demand.path * aircraft.trueAirspeed * KNOT * 60) / FOOT;
             state.targetVerticalSpeed = Math.round(clamp(climb, -down, up) / 100) * 100;
         }

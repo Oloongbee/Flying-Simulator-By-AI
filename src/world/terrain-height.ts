@@ -3,6 +3,8 @@ import {
     CITY_CENTER,
     HOME_AIRPORT,
     HOME_FLAT_RADIUS,
+    NORTH_AIRPORT,
+    NORTH_FLAT_RADIUS,
     VALLEY_AIRPORT,
     VALLEY_FLAT_RADIUS,
 } from "./layout";
@@ -86,7 +88,22 @@ function clearHomeApproach(east: number, south: number, height: number): number 
     return height > limit ? lerp(limit, height, smoothstep(7000, 9000, beyond)) : height;
 }
 
+/** Raises a flat cape out of the coast for the northern airport. */
+function northCape(east: number, south: number, height: number): number {
+    const { center, elevation } = NORTH_AIRPORT;
+    // Longer along the runway than across it.
+    const range = Math.hypot(east - center.x, (south - center.z) * 1.35);
+    const [flat, end] = [NORTH_FLAT_RADIUS, NORTH_FLAT_RADIUS + 1000];
+    if (range > end) return height;
+    const ragged = range + fbm(east / 600, south / 600, 3) * 260 * smoothstep(flat, end, range);
+    return lerp(elevation, height, smoothstep(flat + 75, end - 200, ragged));
+}
+
 export function terrainHeight(east: number, south: number): number {
+    return northCape(east, south, naturalHeight(east, south));
+}
+
+function naturalHeight(east: number, south: number): number {
     const coast = coastDistance(east, south);
     if (coast <= 0) {
         // Continuous through zero so the bilinear shoreline has no stair steps.

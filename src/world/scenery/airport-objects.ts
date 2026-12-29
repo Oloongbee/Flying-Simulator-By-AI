@@ -1,6 +1,13 @@
-/** Buildings and clutter of both airports, merged into two draw calls per airport. */
+/** Buildings and clutter of the airfields, merged into two draw calls per airport. */
 import { CylinderGeometry, Group, Matrix4, Mesh, MeshLambertMaterial, Vector3 } from "three";
-import { fieldYaw, HOME_FIELD, toWorld, VALLEY_FIELD, type Airfield } from "./airfield";
+import {
+    fieldYaw,
+    HOME_FIELD,
+    NORTH_FIELD,
+    toWorld,
+    VALLEY_FIELD,
+    type Airfield,
+} from "./airfield";
 import { MeshBuilder, placement } from "./builder";
 import type { LightSpec } from "./lights";
 import { addAircraft, addCar, addHangar } from "./models";
@@ -236,6 +243,20 @@ function buildValley(site: Site, lights: LightSpec[]): void {
     }
 }
 
+function buildNorth(site: Site, lights: LightSpec[]): void {
+    terminal(site, -90, 326, 60);
+    controlTower(site, 0, 322, lights);
+    for (const u of [50, 76, 102]) hangar(site, u, 330, u === 76);
+    fuelStation(site, -205, 318);
+    parkedAircraft(site, 60, 272, 0.05, 0x9c2f25);
+    parkedAircraft(site, 88, 272, -0.05, 0x23527c);
+    fence(site, 350, -240, 130);
+    sign(site, -55, 168, 0xc99a14);
+    for (const u of site.field.connectors) {
+        sign(site, u + (u > 0 ? -34 : 34), 165, 0xa82a1e);
+    }
+}
+
 export function createAirportObjects(obstacles: ObstacleGrid) {
     const group = new Group();
     const lights: LightSpec[] = [];
@@ -256,6 +277,7 @@ export function createAirportObjects(obstacles: ObstacleGrid) {
     const sites: [Airfield, (site: Site, lights: LightSpec[]) => void][] = [
         [HOME_FIELD, buildHome],
         [VALLEY_FIELD, buildValley],
+        [NORTH_FIELD, buildNorth],
     ];
     for (const [field, build] of sites) {
         const site = new Site(field, obstacles);

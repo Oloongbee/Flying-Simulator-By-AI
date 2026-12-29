@@ -27,9 +27,11 @@ import { healthyEnginesRunning, RudderHelp } from "./failures";
 import { GliderFlight, thermalsFor } from "./glider-flight";
 import { Incident } from "./incident";
 import type { KeyResult } from "./key-actions";
+import { routeCoaching } from "../route/route-text";
+import { RouteFlight } from "../route/route-flight";
 import { createNavigationState, updateNavigation } from "./navigation";
 import type { Report } from "./reports";
-import { FEET_PER_METRE } from "./runway";
+import { FEET_PER_METRE, type RunwayTarget } from "./runway";
 import type { ScenarioSetup } from "./scenarios";
 import { LandingTracker } from "./scoring";
 import { startControls } from "./start-controls";
@@ -51,6 +53,7 @@ const OVERRIDE_STICK = 0.35;
 export interface SessionEvents {
     onTouchdown(sinkRate: number): void;
     onNotice?(text: string): void;
+    onTargetChanged?(target: RunwayTarget): void;
 }
 
 export class Session {
@@ -69,6 +72,8 @@ export class Session {
     readonly incident: Incident;
     /** Winch, variometer and exercises; null for powered aircraft. */
     readonly glider: GliderFlight | null;
+    /** The destination chosen on the map and the way there. */
+    readonly route: RouteFlight;
     private readonly rudderHelp: RudderHelp;
     coaching: CoachOutput = { phase: "lineUp", message: "", warning: "" };
     override: Partial<ControlInputs> | null = null;
@@ -148,6 +153,11 @@ export class Session {
         this.laws = new FlightControlLaws(spec);
         this.laws.reset(this.model.state);
         this.glider = thermals && new GliderFlight(setup, this.model, thermals, wind);
+        this.route = new RouteFlight(spec, this.autoflight, world.sampler, weather, {
+            targetChanged: (target) => this.changeTarget(target),
+            notice: (text) => events.onNotice?.(text),
+            arrived: () => this.arrive(),
+        });
         this.tracker = new LandingTracker(spec);
         this.incident = new Incident(spec, setup);
         this.rudderHelp = new RudderHelp(spec);
@@ -162,6 +172,27 @@ export class Session {
 
     get state() {
         return this.model.state;
+    }
+
+    /** Navigation, autopilot, coach and score turn to another runway. */
+    private changeTarget(target: RunwayTarget): void {
+        const { setup, state } = this;
+        if (setup.target.end === target.end) return;
+        setup.target = target;
+        const course = Math.round(target.end.heading);
+        this.instruments.course = course;
+        this.autoflight.setCourse(course);
+        this.coach.reset("transfer", !state.onGround);
+        updateNavigation(this.navigation, target, state.position);
+        this.incident.watchDecision();
+        this.events.onTargetChanged?.(target);
+    }
+
+    /** Parked at the destination, which is where the next flight starts. */
+    private arrive(): void {
+        this.setup.departure = this.setup.target;
+        this.coachInput.departed = false;
+        this.coach.reset("transfer", false);
     }
 
     applyAction(action: CockpitAction): void {
@@ -203,7 +234,20 @@ export class Session {
             this.events.onNotice?.("这架飞机没有自动驾驶");
             return;
         }
+        if (this.route.following && command.kind !== "toggleAutothrottle") {
+            this.route.release();
+            const manual = command.kind !== "toggleAutopilot";
+            if (manual) this.events.onNotice?.("已脱离航线，按你选的目标飞；按两次 Z 回到航线");
+        }
         this.autoflight.command(command, this.state);
+        if (command.kind === "toggleAutopilot") this.followRoute();
+    }
+
+    private followRoute(): void {
+        const { autopilot, autothrottle } = this.autoflight.state;
+        if (!autopilot || !this.route.destination) return;
+        if (!autothrottle) this.autoflight.command({ kind: "toggleAutothrottle" }, this.state);
+        this.route.follow(this.state);
     }
 
     toggleAutopilot(): boolean {
@@ -211,7 +255,10 @@ export class Session {
             this.events.onNotice?.("这架飞机没有自动驾驶");
             return false;
         }
-        return engageAutomation(this.autoflight, this.state, !this.autoflight.state.autopilot);
+        const engage = !this.autoflight.state.autopilot;
+        const changed = engageAutomation(this.autoflight, this.state, engage);
+        if (changed && engage) this.followRoute();
+        return changed;
     }
 
     /** The landing card with the decision and failure rules applied. */
@@ -246,6 +293,7 @@ export class Session {
             const field = this.setup.target.airport.elevation * FEET_PER_METRE;
             const altitude = field + heights.pattern;
             this.autoflight.command({ kind: "goAround", altitude }, state);
+            this.route.goAround();
             return { click: true, message: "复飞：自动驾驶保持跑道方向爬升" };
         }
         if (automatic.approachArmed) this.command({ kind: "armApproach" });
@@ -273,6 +321,10 @@ export class Session {
             state.onGround,
             healthyEnginesRunning(state.engines)
         );
+        if (this.pilot.throttleDemanded(keys, pad) && this.route.stage === "rollout") {
+            this.route.release();
+        }
+        this.route.update(this.pilot.controls, state, this.navigation, delta);
         const { difficulty } = this.setup;
         if (!this.autoflight.state.autopilot) {
             this.rudderHelp.apply(this.pilot.controls, state, difficulty, delta);
@@ -324,7 +376,8 @@ export class Session {
         this.incident.update(state, this.controls.throttle, this.coaching.phase, (engine) =>
             this.model.failEngine(engine)
         );
-        this.coaching = this.coach.update(readCoachInput(this.coachInput, this));
+        const usual = this.coach.update(readCoachInput(this.coachInput, this));
+        this.coaching = routeCoaching(this, usual);
     }
 
     private copy(source: ControlInputs, target: ControlInputs): void {

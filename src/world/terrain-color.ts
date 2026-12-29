@@ -95,6 +95,7 @@ vec3 groundColour(out vec3 normal) {
     float field = max(
         1.0 - smoothstep(HOME_RADIUS * 0.62, HOME_RADIUS * 0.68, length(world) + (large.r - 0.5) * 300.0),
         1.0 - smoothstep(VALLEY_RADIUS * 0.6, VALLEY_RADIUS * 0.75, length(world - VALLEY_FIELD) + (large.r - 0.5) * 160.0));
+    field = max(field, 1.0 - smoothstep(1250.0, 1400.0, length((world - NORTH_FIELD) * vec2(1.0, 2.6)) + (large.r - 0.5) * 200.0));
     float mow = smoothstep(-0.3, 0.3, sin(world.y * 0.2618)) * (1.0 - smoothstep(4.0, 12.0, pixel));
     vec3 turf = mix(tone(111.0, 121.0, 74.0), tone(137.0, 134.0, 86.0), smoothstep(0.25, 0.8, medium.r * 0.6 + large.g * 0.4));
     colour = mix(colour, turf * (0.94 + 0.12 * mow), field);
