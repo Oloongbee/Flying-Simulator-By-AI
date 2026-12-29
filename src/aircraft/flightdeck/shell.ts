@@ -16,7 +16,12 @@ export interface ShellSpec {
     roof: number;
     /** Station of the rear wall. */
     aft: number;
+    /** Leaves the doorway open; the caller hangs a door that moves. */
+    doorway?: boolean;
 }
+
+/** Cockpit door opening: half width, and height above the floor. */
+export const DOORWAY = { half: 0.34, height: 1.78 };
 
 export function panelQuad(a: Triple, b: Triple, c: Triple, d: Triple): BufferGeometry {
     const geometry = new BufferGeometry();
@@ -117,10 +122,28 @@ export function createShell(deck: Deck, spec: ShellSpec): void {
         batch.add(beam(along(0.6, 0.05), along(0.85, -0.02), 0.014), materials.bezel);
         const last = sill.length - 1;
         const edge = side * (sill[last][0] + 0.05);
+        const inner = spec.doorway ? side * DOORWAY.half : 0;
         batch.add(
-            panelQuad([edge, floor, aft], [0, floor, aft], [0, roof, aft], [edge, roof, aft]),
+            panelQuad(
+                [edge, floor, aft],
+                [inner, floor, aft],
+                [inner, roof, aft],
+                [edge, roof, aft]
+            ),
             materials.wall
         );
+        if (spec.doorway) {
+            const lintel = floor + DOORWAY.height;
+            batch.add(
+                panelQuad(
+                    [inner, lintel, aft],
+                    [0, lintel, aft],
+                    [0, roof, aft],
+                    [inner, roof, aft]
+                ),
+                materials.wall
+            );
+        }
     }
     for (let i = 0; i + 1 < low.length; i++) {
         const quad = panelQuad(
@@ -133,8 +156,10 @@ export function createShell(deck: Deck, spec: ShellSpec): void {
     }
     // Cockpit door, coat hook rail and fire extinguisher on the rear wall.
     const door = aft - 0.012;
-    batch.add(box(0.66, 1.75, 0.02, 0.008), materials.panel, [0, floor + 0.9, door]);
-    batch.add(box(0.03, 0.1, 0.04, 0.01), materials.metal, [0.25, floor + 0.95, door - 0.02]);
+    if (!spec.doorway) {
+        batch.add(box(0.66, 1.75, 0.02, 0.008), materials.panel, [0, floor + 0.9, door]);
+        batch.add(box(0.03, 0.1, 0.04, 0.01), materials.metal, [0.25, floor + 0.95, door - 0.02]);
+    }
     batch.add(box(0.12, 0.4, 0.1, 0.045), materials.red, [-0.75, floor + 0.35, aft - 0.07]);
     // Circuit breaker panel.
     batch.add(box(0.5, 0.35, 0.03, 0.008), materials.plastic, [0.72, -0.25, door]);

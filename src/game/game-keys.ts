@@ -19,7 +19,10 @@ export function pressKey(game: Game, code: string): void {
         return;
     }
     if (!game.flying || game.paused) return;
-    if (code === "KeyC") {
+    const walking = rig.view === "cabin";
+    if (code === "Digit5") {
+        game.setView(walking ? "cockpit" : "cabin");
+    } else if (code === "KeyC") {
         game.setView(VIEWS[(VIEWS.indexOf(rig.view) + 1) % VIEWS.length]);
     } else if (code.startsWith("Digit")) {
         game.setView(VIEWS[Number(code.slice(5)) - 1]);
@@ -37,6 +40,9 @@ export function pressKey(game: Game, code: string): void {
         hud.toggle();
     } else if (code === "Backspace") {
         game.restart();
+    } else if (walking) {
+        // The flight controls are out of reach.
+        if (code === "KeyE" && game.captain.nearSeat) game.setView("cockpit");
     } else {
         const result = pressFlightKey(game.session, code);
         if (result?.click) game.audio.click();

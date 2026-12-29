@@ -9,6 +9,7 @@ import { createOverhead } from "../flightdeck/overhead";
 import { createPedals } from "../flightdeck/pedals";
 import { createSeats } from "../flightdeck/seats";
 import { createShell, ShellSpec } from "../flightdeck/shell";
+import { createCabin } from "./cabin";
 import { createGlareshieldPanel } from "./cockpit-glareshield";
 import { createMainPanel } from "./cockpit-main";
 import { createPedestal } from "./cockpit-pedestal";
@@ -36,6 +37,7 @@ const SHELL: ShellSpec = {
     floor: FLOOR,
     roof: 0.7,
     aft: 0.8,
+    doorway: true,
 };
 
 export function createCockpit(options: CockpitOptions): Cockpit {
@@ -74,17 +76,19 @@ export function createCockpit(options: CockpitOptions): Cockpit {
     });
     createSeats(deck, FLOOR, eyeOffset);
     createPedals(deck, FLOOR, eyeOffset);
-    createDeckLighting(deck);
+    const lights = createDeckLighting(deck);
     deck.finish();
 
     const group = new Group();
     group.name = "cockpit";
     deck.group.position.set(0, eye.y, eye.z);
-    group.add(deck.group);
+    const { group: interior, cabin } = createCabin(deck, lights, deck.group.position);
+    group.add(deck.group, interior);
     return {
         group,
         eyePosition: new Vector3().copy(eye),
         controls: deck.controls,
+        cabin,
         update(update) {
             for (let i = 0; i < deck.updaters.length; i++) deck.updaters[i](update);
         },

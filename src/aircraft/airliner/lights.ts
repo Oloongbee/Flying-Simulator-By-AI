@@ -103,8 +103,15 @@ export function buildLights(config: AirlinerConfig) {
 
     const colour = new Color();
     let previous = -1;
+    let inside = false;
     return {
         group,
+        /** Seen from inside, the glow of the lamps on the centre line would reach into the cabin. */
+        setInside(value: boolean) {
+            if (value === inside) return;
+            inside = value;
+            previous = -1;
+        },
         materials: [lensMaterial, glowMaterial],
         update(state: AircraftState, controls: ControlInputs) {
             const { switches } = controls;
@@ -126,7 +133,8 @@ export function buildLights(config: AirlinerConfig) {
             previous = mask;
             for (let i = 0; i < lamps.length; i++) {
                 const lit = on[lamps[i].kind];
-                colour.setHex(lit ? lamps[i].colour : 0);
+                const hidden = inside && lamps[i].position.x === 0;
+                colour.setHex(lit && !hidden ? lamps[i].colour : 0);
                 glowColours.setXYZ(i, colour.r, colour.g, colour.b);
                 colour.setHex(lamps[i].colour);
                 if (!lit) colour.multiplyScalar(0.22);

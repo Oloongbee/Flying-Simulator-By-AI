@@ -301,7 +301,8 @@ export type WorldFactory = (
     onProgress: (fraction: number, label: string) => void
 ) => Promise<World>;
 
-export type ViewMode = "cockpit" | "chase" | "tower" | "flyby";
+/** "cabin": the captain has left the seat and walks about inside. */
+export type ViewMode = "cockpit" | "cabin" | "chase" | "tower" | "flyby";
 
 /** Exterior airframe. Rendered in the world scene and, from inside, in the cockpit scene. */
 export interface AircraftExterior {
@@ -498,11 +499,40 @@ export interface CockpitControl {
     onHold?: (active: boolean) => CockpitAction | null;
 }
 
+/** Where the captain's centre may be, body frame metres; the body's width is already taken off. */
+export interface WalkArea {
+    left: number;
+    right: number;
+    front: number;
+    aft: number;
+}
+
+export interface FloorPoint {
+    x: number;
+    z: number;
+}
+
+/** The part of an aircraft behind the pilots that can be walked through. */
+export interface Cabin {
+    /** Height of the floor in the body frame. */
+    floor: number;
+    /** Overlapping rectangles that together make up the free floor. */
+    areas: WalkArea[];
+    /** Where the captain stands after getting up; close to it they can sit down again. */
+    seat: FloorPoint;
+    /** Chinese name of the place, e.g. "客舱第 12 排". */
+    placeName(point: FloorPoint): string;
+    /** Shows the interior around the walker; null hides it while everyone is seated. */
+    setWalker(point: FloorPoint | null, shadows: boolean): void;
+}
+
 export interface Cockpit {
     /** Interior in the body frame. Goes into its own scene, drawn after the world. */
     group: Group;
     /** Pilot eye point in the body frame. */
     eyePosition: Vector3;
     controls: CockpitControl[];
+    /** Only aircraft with a walkable interior have one. */
+    cabin?: Cabin;
     update(update: CockpitUpdate): void;
 }

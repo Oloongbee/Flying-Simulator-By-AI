@@ -90,7 +90,11 @@ export function buildAirliner(config: AirlinerConfig): AircraftExterior {
                 material.colorWrite = !hidden;
                 material.depthWrite = !hidden && depthWrites[i];
             });
-            nose.visible = mode !== "fromInside";
+            const inside = mode === "fromInside";
+            nose.visible = !inside;
+            // The fin root reaches below the cabin ceiling and is never in view from inside.
+            materials.fin.visible = !inside;
+            lights.setInside(inside);
         },
     };
 }

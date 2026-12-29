@@ -8,6 +8,7 @@ import type {
     AircraftState,
     Cockpit,
     ControlInputs,
+    FloorPoint,
     ViewMode,
     World,
 } from "../core/types";
@@ -83,6 +84,10 @@ export class FlightScene {
         this.models = models;
         this.world.scene.add(models.exterior.group);
         models.insideExterior.setMode("fromInside");
+        // The skin has no window openings, so its shadow would keep the sun out of the cabin.
+        if (models.cockpit.cabin) {
+            models.insideExterior.group.traverse((node) => (node.castShadow = false));
+        }
         // The cockpit group brings its own sun, sky and night lamps in body axes.
         this.cockpitScene.add(models.cockpit.group, models.insideExterior.group);
         this.world.setShadowExtent(shadowExtent(id));
@@ -98,6 +103,11 @@ export class FlightScene {
         this.ratio = Math.min(window.devicePixelRatio, PIXEL_RATIO[quality]);
         this.renderer.shadowMap.enabled = quality !== "low";
         this.resize();
+    }
+
+    /** Shows the cabin around the captain, or hides it with null. */
+    setWalker(point: FloorPoint | null): void {
+        this.loaded.cockpit.cabin?.setWalker(point, this.quality !== "low");
     }
 
     resize(): void {
@@ -141,7 +151,7 @@ export class FlightScene {
     }
 
     render(rig: CameraRig, view: ViewMode | "menu"): void {
-        const inside = view === "cockpit";
+        const inside = view === "cockpit" || view === "cabin";
         const { lighting, scene } = this.world;
         this.loaded.exterior.setMode(inside ? "shadowOnly" : "full");
         this.renderer.toneMappingExposure = lighting.exposure;

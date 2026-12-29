@@ -43,6 +43,13 @@ export class CameraRig {
     }
 
     setView(view: ViewMode): void {
+        const walking = view === "cabin";
+        if (walking !== (this.view === "cabin")) {
+            // Getting up means turning towards the door behind the seats.
+            this.lookYaw = walking ? Math.PI : 0;
+            this.lookPitch = HOME_PITCH;
+            this.recentring = false;
+        }
         this.view = view;
         this.zoom = 1;
         this.needsSnap = true;
@@ -61,6 +68,15 @@ export class CameraRig {
         this.body.aspect = this.world.aspect = aspect;
     }
 
+    /** Direction of view in the body frame: 0 looks at the nose, positive to the left. */
+    get heading(): number {
+        return this.lookYaw;
+    }
+
+    turnHead(angle: number): void {
+        this.lookYaw += angle;
+    }
+
     /** Mouse drag in pixels. */
     drag(dx: number, dy: number, sensitivity: number): void {
         this.recentring = false;
@@ -68,6 +84,9 @@ export class CameraRig {
         if (this.view === "cockpit") {
             this.lookYaw = Math.max(-2.6, Math.min(2.6, this.lookYaw - dx * scale * this.zoom));
             this.lookPitch = Math.max(-1.2, Math.min(1.1, this.lookPitch - dy * scale * this.zoom));
+        } else if (this.view === "cabin") {
+            this.lookYaw -= dx * scale * this.zoom;
+            this.lookPitch = Math.max(-1.3, Math.min(1.2, this.lookPitch - dy * scale * this.zoom));
         } else {
             this.orbitYaw -= dx * scale;
             this.orbitPitch = Math.max(-0.15, Math.min(1.35, this.orbitPitch + dy * scale));
@@ -91,12 +110,14 @@ export class CameraRig {
     private ease(delta: number): void {
         if (!this.recentring) return;
         const blend = 1 - Math.exp(-delta * 7);
-        this.lookYaw -= this.lookYaw * blend;
+        // On foot only the pitch is levelled; the walker keeps facing the same way.
+        if (this.view !== "cabin") this.lookYaw -= this.lookYaw * blend;
         this.lookPitch += (HOME_PITCH - this.lookPitch) * blend;
         this.orbitYaw -= this.orbitYaw * blend;
         this.orbitPitch += (0.22 - this.orbitPitch) * blend;
         this.zoom += (1 - this.zoom) * blend;
-        if (Math.abs(this.lookYaw) + Math.abs(this.orbitYaw) < 0.002) this.recentring = false;
+        const yaw = this.view === "cabin" ? this.lookPitch - HOME_PITCH : this.lookYaw;
+        if (Math.abs(yaw) + Math.abs(this.orbitYaw) < 0.002) this.recentring = false;
     }
 
     update(
@@ -109,8 +130,9 @@ export class CameraRig {
     ): void {
         this.ease(delta);
         let fov = DEFAULT_FOV * this.zoom;
-        if (this.view === "cockpit") this.updateCockpit(state, eye, turbulence, delta);
-        else if (this.view === "chase") this.updateChase(state, terrain, delta);
+        if (this.view === "cockpit" || this.view === "cabin") {
+            this.updateCockpit(state, eye, turbulence, delta);
+        } else if (this.view === "chase") this.updateChase(state, terrain, delta);
         else {
             if (this.view === "tower") {
                 const { center } = airport;

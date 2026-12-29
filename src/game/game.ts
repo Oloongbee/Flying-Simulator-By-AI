@@ -10,7 +10,9 @@ import { LoadingNote } from "../ui/loading-note";
 import { Hud } from "../ui/hud";
 import { MapOverlay } from "../ui/map";
 import { Menus } from "../ui/menus";
+import { NO_KEYS } from "./cabin-walk";
 import { CameraRig } from "./camera";
+import { Captain } from "./captain";
 import { GreyOut } from "./grey-out";
 import { isLight } from "./aircraft-profile";
 import { FlightAlerts } from "./flight-alerts";
@@ -27,7 +29,13 @@ import { loadSettings, saveSettings } from "./settings";
 import { WorldSync } from "./world-sync";
 
 const STEP = 1 / 60;
-const VIEW_NAMES = { cockpit: "驾驶舱", chase: "尾随", tower: "塔台", flyby: "飞越" };
+const VIEW_NAMES = {
+    cockpit: "驾驶舱",
+    cabin: "客舱",
+    chase: "尾随",
+    tower: "塔台",
+    flyby: "飞越",
+};
 
 export class Game {
     readonly settings = loadSettings();
@@ -43,6 +51,7 @@ export class Game {
     private scenarioId: ScenarioId = "takeoff";
     private options: ScenarioOptions | null = null;
     readonly rig = new CameraRig();
+    readonly captain: Captain;
     private readonly keyboard = new Keyboard();
     private readonly gamepad = new GamepadInput();
     readonly audio = new GameAudio();
@@ -65,6 +74,7 @@ export class Game {
         private readonly scene: FlightScene,
         private readonly world: World
     ) {
+        this.captain = new Captain(scene, this.rig);
         this.menus = new Menus(this.settings, {
             start: (id) => this.withAircraft(() => this.startScenario(id)),
             aircraftChanged: () => this.withAircraft(() => this.showMainMenu()),
@@ -169,6 +179,7 @@ export class Game {
     }
 
     private load(id: ScenarioId, options: ScenarioOptions): void {
+        if (this.captain.walking) this.setView("cockpit");
         const setup = buildScenario(id, options);
         this.world.setTimeOfDay(setup.timeOfDay);
         this.world.setSky(setup.sky);
@@ -228,6 +239,14 @@ export class Game {
     }
 
     setView(view: ViewMode): void {
+        if (view === "cabin" && !this.captain.walking) {
+            const reason = this.captain.standUp(this.session);
+            if (reason) {
+                this.hud.showHint(reason, 4);
+                return;
+            }
+        }
+        this.captain.viewChanged(view);
         this.rig.setView(view);
         this.hud.setCompact(view === "cockpit");
         this.hud.setTooltip("");
@@ -278,8 +297,12 @@ export class Game {
 
     private tick(): void {
         const session = this.session;
-        session.pilot.mouseYoke = this.pointer.yokeEnabled ? this.pointer.yoke : null;
-        session.tick(STEP, this.keyboard, this.gamepad.poll());
+        const pad = this.gamepad.poll();
+        const { walking } = this.captain;
+        session.pilot.mouseYoke = this.pointer.yokeEnabled && !walking ? this.pointer.yoke : null;
+        // Nobody touches the controls while the captain is on foot.
+        session.tick(STEP, walking ? NO_KEYS : this.keyboard, walking ? null : pad);
+        this.captain.tick(STEP, this.keyboard);
         this.map.record(session.state);
     }
 
@@ -306,12 +329,12 @@ export class Game {
         const step = animate ? delta : 0;
         this.scene.updateAircraft(state, session.surfaceControls, step);
         if (this.flying) {
-            const eye = this.scene.cockpit.eyePosition;
+            const eye = this.captain.eyePosition;
             rig.update(state, eye, target.airport, world.sampler, weather.turbulence, delta);
         } else {
             rig.orbit(state.position, delta);
         }
-        const inside = this.flying && rig.view === "cockpit";
+        const inside = this.flying && (rig.view === "cockpit" || rig.view === "cabin");
         if (inside) {
             this.scene.cockpit.update({
                 spec: session.spec,
@@ -329,7 +352,9 @@ export class Game {
         this.guidance.update(state.position);
         this.cable.update(state, session.glider?.winch ?? null);
         this.scene.render(rig, this.flying ? rig.view : "menu");
-        this.white.style.opacity = String(world.cloudDensityAt(rig.world.position) * 0.92);
+        // Cloud whitens the windows, not the inside of the cabin.
+        const cloud = rig.view === "cabin" ? 0 : world.cloudDensityAt(rig.world.position);
+        this.white.style.opacity = String(cloud * 0.92);
         const feltHere = this.flying && session.spec.flyByWire === "fighter";
         this.greyOut.update(feltHere ? state.loadFactor : 1, step);
         if (!this.flying) return;
@@ -349,7 +374,8 @@ export class Game {
     }
 
     private updateOverlay(delta: number): void {
-        const { state, controls, setup, coaching, autoflight, spec } = this.session;
+        const { state, controls, setup, autoflight, spec } = this.session;
+        const coaching = this.captain.coaching(this.session);
         this.hud.updateStick(controls, delta);
         this.hudTimer -= delta;
         if (this.hudTimer > 0) return;
