@@ -9,10 +9,12 @@ import type { Session } from "./session";
 export class FlightAlerts {
     private readonly callouts = new CalloutTracker();
     private autopilot = false;
+    private failed = 0;
 
     reset(session: Session): void {
         this.callouts.reset(session.state.heightAboveGround * FEET_PER_METRE);
         this.autopilot = session.autoflight.state.autopilot;
+        this.failed = 0;
     }
 
     update(session: Session, audio: GameAudio, hud: Hud, voice: boolean): void {
@@ -22,6 +24,14 @@ export class FlightAlerts {
             hud.showHint("自动驾驶已断开", 4);
         }
         this.autopilot = engaged;
+        const { engines } = session.state;
+        const failed = engines.filter((engine) => engine.failed).length;
+        if (failed > this.failed) {
+            audio.autopilotDisconnect();
+            const number = engines.findIndex((engine) => engine.failed) + 1;
+            hud.showHint(isLight(session.spec) ? "发动机停车" : `${number} 号发动机停车`, 5);
+        }
+        this.failed = failed;
         if (isLight(session.spec)) return;
         const { state, controls } = session;
         const callout = this.callouts.update(

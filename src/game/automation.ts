@@ -38,7 +38,7 @@ export function autopilotAdjustment(code: string, fast: boolean): AutoflightComm
 const threeDigits = (value: number) => String(Math.round(value) % 360 || 360).padStart(3, "0");
 
 /** One line for the HUD; empty while nothing is engaged or armed. */
-export function autoflightLine(state: AutoflightState): string {
+export function autoflightLine(state: AutoflightState, goingAround = false): string {
     const lateral = { off: "", heading: "航向", localizer: "航道", rollout: "滑跑对中" };
     const vertical = {
         off: "",
@@ -49,6 +49,7 @@ export function autoflightLine(state: AutoflightState): string {
     };
     const modes = [lateral[state.lateralMode], vertical[state.verticalMode]].filter(Boolean);
     return [
+        goingAround ? "复飞" : "",
         `自动驾驶 ${state.autopilot ? "接通" : "断开"}`,
         `自动油门 ${state.autothrottle ? "接通" : "断开"}`,
         ...modes,

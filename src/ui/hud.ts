@@ -81,10 +81,10 @@ export class Hud {
         this.autoflight.hidden = true;
     }
 
-    setAutoflight(state: AutoflightState | null): void {
+    setAutoflight(state: AutoflightState | null, goingAround = false): void {
         const active = state && (state.autopilot || state.autothrottle || state.approachArmed);
         this.autoflight.hidden = !this.visible || !active;
-        if (state && active) setText(this.autoflight, autoflightLine(state));
+        if (state && active) setText(this.autoflight, autoflightLine(state, goingAround));
     }
 
     setCompact(compact: boolean): void {

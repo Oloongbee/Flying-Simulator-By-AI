@@ -1,10 +1,12 @@
 /** Sound system facade. Everything is synthesised; starts on the first user gesture. */
 import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
-import type { AircraftSpec, AircraftState, SurfaceKind } from "../core/types";
+import { CLEAR_SKY, OVERCAST_DEPTH } from "../core/sky";
+import type { AircraftSpec, AircraftState, SkyConditions, SurfaceKind } from "../core/types";
 import { speak, type Callout } from "./callouts";
 import { EffectSounds } from "./effects";
 import { EngineSound } from "./engine-sound";
 import { chain, createCeiling, createNoiseBuffer, filter, gain, glide } from "./nodes";
+import { RainSound } from "./rain-sound";
 import { SystemSounds } from "./system-sounds";
 import { TurbineSound } from "./turbine-sound";
 
@@ -27,6 +29,7 @@ interface Graph {
     engine: EngineSound;
     effects: EffectSounds;
     systems: SystemSounds;
+    rain: RainSound;
     turbines: Map<string, TurbineSound>;
 }
 
@@ -35,6 +38,7 @@ export class GameAudio {
     private volume = 0.8;
     private paused = false;
     private spec: AircraftSpec = AIRCRAFT_SPECS.c172;
+    private sky: SkyConditions = CLEAR_SKY;
 
     constructor() {
         const start = () => this.start();
@@ -64,7 +68,10 @@ export class GameAudio {
         const effects = new EffectSounds(context, noise, muffle);
         const systems = new SystemSounds(context, noise, muffle, (level) => effects.thud(level));
         const turbines = new Map<string, TurbineSound>();
+        // Past the muffling filter: the drumming is on the cabin skin itself.
+        const rain = new RainSound(context, noise, master);
         this.graph = {
+            rain,
             context,
             master,
             muffle,
@@ -93,6 +100,10 @@ export class GameAudio {
         for (const [id, sound] of turbines) sound.bus.gain.value = id === spec.id ? 1 : 0;
         systems.reset();
         effects.setAircraft(spec);
+    }
+
+    setSky(sky: SkyConditions): void {
+        this.sky = { ...sky };
     }
 
     autopilotDisconnect(): void {
@@ -138,6 +149,9 @@ export class GameAudio {
             engine.update(state.engine, doppler, context.currentTime);
         }
         effects.update(state, surface, braking, delta);
+        const { rain, ceiling } = this.sky;
+        const clearAbove = ceiling !== null && state.position.y > ceiling + OVERCAST_DEPTH / 2;
+        this.graph.rain.update(clearAbove ? 0 : rain, state.indicatedAirspeed, listener.inside);
     }
 
     click(): void {

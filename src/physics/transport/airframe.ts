@@ -98,6 +98,11 @@ export class TransportAirframe implements Airframe {
         return this.gear.restingAttitude(mass);
     }
 
+    failEngine(index: number): void {
+        const engine = this.engines[index];
+        if (engine) engine.failed = true;
+    }
+
     startOnGround(state: AircraftState, engineRunning: boolean): void {
         state.flapAngle = 0;
         state.gearPosition = 1;

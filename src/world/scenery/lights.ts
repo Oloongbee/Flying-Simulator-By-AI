@@ -24,6 +24,7 @@ attribute vec3 backColor;
 attribute vec3 facing;
 attribute vec4 shape; // metres, minimum pixels, daytime brightness, blink period
 uniform float night;
+uniform float boost; // daytime poor visibility: lamps turned up
 uniform float time;
 uniform float viewportHeight;
 varying vec3 lightColor;
@@ -35,12 +36,17 @@ void main() {
     float range = length(mvPosition.xyz);
     bool front = dot(facing, facing) < 0.5 || dot(cameraPosition - worldPosition.xyz, facing) > 0.0;
     lightColor = front ? frontColor : backColor;
-    strength = mix(shape.z, 1.0, night);
+    float lit = max(night, boost);
+    strength = mix(shape.z, 1.0, lit);
+    // The unlit back of a lamp would show as a black dot once the lamps are turned up.
+    if (boost > 0.0 && dot(lightColor, vec3(1.0)) < 0.01) {
+        strength = 0.0;
+    }
     if (shape.w > 0.0) {
         strength *= step(fract(time / shape.w), 0.25);
     }
     float projected = shape.x * projectionMatrix[1][1] * viewportHeight * 0.5 / max(range, 1.0);
-    float size = max(projected, shape.y * mix(0.75, 1.0, night) * viewportHeight / 1000.0);
+    float size = max(projected, shape.y * mix(0.75, 1.0, lit) * viewportHeight / 1000.0);
     gl_PointSize = min(size * (1.0 + night), 40.0);
     // Pull towards the eye so the ground below does not cut the sprite in half.
     mvPosition.xyz *= 1.0 - min(0.02, 1.5 / max(range, 1.0) + 0.004);
@@ -50,6 +56,7 @@ void main() {
 `;
 
 const fragmentShader = /* glsl */ `
+#define FOG_LIGHT
 #include <common>
 #include <fog_pars_fragment>
 uniform float night;
@@ -104,6 +111,7 @@ export function createLightPoints(specs: LightSpec[], additive: boolean): Points
         uniforms: {
             ...UniformsUtils.clone(UniformsLib.fog),
             night: { value: 0 },
+            boost: { value: 0 },
             time: { value: 0 },
             viewportHeight: { value: 1000 },
         },
@@ -130,6 +138,10 @@ export function updateLightPoints(points: Points, night: number, time: number): 
     const { uniforms } = points.material as ShaderMaterial;
     uniforms.night.value = night;
     uniforms.time.value = time;
+}
+
+export function setLightBoost(points: Points, boost: number): void {
+    (points.material as ShaderMaterial).uniforms.boost.value = boost;
 }
 
 export interface PapiSpec {
@@ -246,6 +258,10 @@ export function createAirportLights(extraLights: LightSpec[], extraPapi: PapiSpe
 
     return {
         group,
+        setBoost(boost: number): void {
+            setLightBoost(fixed, boost);
+            setLightBoost(papi, boost);
+        },
         /** Colour follows the true elevation angle from each unit to the camera. */
         update(camera: Vector3, lighting: LightingState, time: number): void {
             updateLightPoints(fixed, lighting.nightFactor, time);

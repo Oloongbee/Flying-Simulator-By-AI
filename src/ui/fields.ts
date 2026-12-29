@@ -1,6 +1,15 @@
 /** Form rows for weather and settings. */
 import type { Settings } from "../game/settings";
 import { element } from "./dom";
+import {
+    CEILING_POSITIONS,
+    ceilingIndex,
+    ceilingText,
+    ceilingValue,
+    VISIBILITY_STEPS,
+    visibilityIndex,
+    visibilityText,
+} from "./weather-scale";
 
 export function select(
     label: string,
@@ -66,14 +75,55 @@ export function weatherFields(settings: Settings, changed: () => void): HTMLElem
                 changed();
             },
         });
-    return element(
-        "div",
-        "fields",
+    const sky = settings.sky;
+    const skyRow = (spec: Omit<SliderSpec, "min" | "step">) =>
+        slider({
+            ...spec,
+            min: 0,
+            step: 1,
+            onChange: (value) => {
+                spec.onChange(value);
+                changed();
+            },
+        });
+    const rows = [
         row("风向", "windDirection", 350, 10, (value) => `${value} 度`),
         row("风速", "windSpeed", 25, 1, (value) => `${value} 节`),
         row("阵风", "gustSpeed", 35, 1, (value) => `${value} 节`),
-        row("湍流", "turbulence", 1, 0.05, (value) => `${Math.round(value * 100)}%`)
-    );
+        row("湍流", "turbulence", 1, 0.05, (value) => `${Math.round(value * 100)}%`),
+        skyRow({
+            label: "能见度",
+            max: VISIBILITY_STEPS.length - 1,
+            value: visibilityIndex(sky.visibility),
+            format: visibilityText,
+            onChange: (index) => (sky.visibility = VISIBILITY_STEPS[index]),
+        }),
+        skyRow({
+            label: "云底",
+            max: CEILING_POSITIONS,
+            value: ceilingIndex(sky.ceiling),
+            format: ceilingText,
+            onChange: (index) => (sky.ceiling = ceilingValue(index)),
+        }),
+        skyRow({
+            label: "雨",
+            max: 20,
+            value: Math.round(sky.rain * 20),
+            format: (value) => `${value * 5}%`,
+            onChange: (value) => (sky.rain = value / 20),
+        }),
+    ];
+    // Three tight columns, so that the menu does not grow taller.
+    const grid = element("div", "fields", ...rows);
+    grid.style.gridTemplateColumns = "repeat(3, 1fr)";
+    grid.style.gap = "1px 12px";
+    for (const field of rows) {
+        field.style.gridTemplateColumns = "3em minmax(0, 1fr) 5.4em";
+        field.style.gap = "4px";
+        field.style.fontSize = "12px";
+        field.style.whiteSpace = "nowrap";
+    }
+    return grid;
 }
 
 function checkbox(label: string, value: boolean, onChange: (value: boolean) => void) {

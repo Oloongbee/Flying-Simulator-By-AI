@@ -96,7 +96,10 @@ export class Rig {
         this.autoflight.apply(this.controls, this.state, this.navigation, this.delta);
         const automatic = this.autoflight.state;
         if (automatic.autothrottle) this.pilot.throttle = this.controls.throttle;
-        if (automatic.autopilot) this.pilot.elevatorTrim = this.controls.elevatorTrim;
+        if (automatic.autopilot) {
+            this.pilot.elevatorTrim = this.controls.elevatorTrim;
+            this.pilot.rudderTrim = this.controls.rudderTrim;
+        }
         this.laws.apply(this.controls, this.state, this.surface, this.delta);
         this.model.step(this.surface, this.delta);
         updateNavigation(this.navigation, TARGET, this.state.position);

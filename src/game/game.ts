@@ -14,6 +14,7 @@ import { CameraRig } from "./camera";
 import { isLight } from "./aircraft-profile";
 import { FlightAlerts } from "./flight-alerts";
 import { pressKey, pressPad } from "./game-keys";
+import type { Report } from "./reports";
 import { GuidanceFrames } from "./guidance";
 import type { FlightScene } from "./scene";
 import { buildScenario, type ScenarioId, type ScenarioOptions } from "./scenarios";
@@ -107,7 +108,10 @@ export class Game {
         this.pointer.invertPitch = this.settings.invertPitch;
         this.scene.setQuality(this.settings.quality);
         // The menu backdrop follows the chosen time of day.
-        if (!this.flying) this.world.setTimeOfDay(this.settings.timeOfDay);
+        if (!this.flying) {
+            this.world.setTimeOfDay(this.settings.timeOfDay);
+            this.world.setSky(this.settings.sky);
+        }
     }
 
     private resize(): void {
@@ -120,6 +124,8 @@ export class Game {
         const { setup } = this.session;
         this.guidance.group.visible =
             this.settings.guidanceFrames &&
+            // The frames would show where the runway is.
+            setup.definition.id !== "lowVisibility" &&
             (setup.definition.plan === "approach" || setup.definition.plan === "autoland") &&
             setup.difficulty !== "realistic";
     }
@@ -149,13 +155,15 @@ export class Game {
     }
 
     private currentOptions(): ScenarioOptions {
-        const { difficulty, timeOfDay, weather, aircraft } = this.settings;
-        return { difficulty, timeOfDay, weather: { ...weather }, aircraft };
+        const { difficulty, timeOfDay, weather, sky, aircraft } = this.settings;
+        return { difficulty, timeOfDay, weather: { ...weather }, sky: { ...sky }, aircraft };
     }
 
     private load(id: ScenarioId, options: ScenarioOptions): void {
         const setup = buildScenario(id, options);
         this.world.setTimeOfDay(setup.timeOfDay);
+        this.world.setSky(setup.sky);
+        this.audio.setSky(setup.sky);
         if (!this.scene.has(setup.aircraft)) {
             this.pointer.release();
             this.scene.setAircraft(setup.aircraft);
@@ -224,20 +232,24 @@ export class Game {
             return;
         }
         this.hud.setTooltip("");
-        const report = this.session.tracker.delivered ? null : this.session.tracker.report();
-        if (report && this.session.state.onGround) this.showReport();
+        const landed = this.session.tracker.landed && !this.session.tracker.delivered;
+        if (landed && this.session.state.onGround) this.showLanding();
         else this.menus.showPause();
     }
 
-    private showReport(): void {
-        const report = this.session.tracker.report();
+    private showLanding(): void {
+        const report = this.session.landingCard();
         if (!report) return;
         this.session.tracker.delivered = true;
+        this.showReport(report);
+    }
+
+    private showReport(report: Report): void {
         this.paused = true;
         this.keyboard.active = false;
         this.keyboard.clear();
         this.audio.setPaused(true);
-        this.menus.showLanding(report);
+        this.menus.showReport(report);
     }
 
     /** Advances the simulation without waiting for real time (automated tests). */
@@ -324,14 +336,17 @@ export class Game {
         if (this.hudTimer > 0) return;
         this.hudTimer = 0.08;
         this.hud.updateData(state, controls, setup.weather);
-        this.hud.setAutoflight(spec.autoflight ? autoflight.state : null);
+        this.hud.setAutoflight(spec.autoflight ? autoflight.state : null, autoflight.goingAround);
         this.hud.setCoach(coaching.message, coaching.warning);
         if (this.mapOpen) this.map.draw(state, setup.target);
     }
 
     private checkOutcome(): void {
         const { state, tracker } = this.session;
-        if (state.crashed) {
+        const card = state.crashed ? null : this.session.incident.takeReport();
+        if (card) {
+            this.showReport(card);
+        } else if (state.crashed) {
             if (this.crashShown) return;
             this.crashShown = true;
             this.paused = true;
@@ -348,7 +363,7 @@ export class Game {
             state.onGround &&
             state.groundSpeed < 10
         ) {
-            this.showReport();
+            this.showLanding();
         }
     }
 

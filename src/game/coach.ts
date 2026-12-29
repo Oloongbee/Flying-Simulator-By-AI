@@ -2,6 +2,7 @@
 import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
 import type { AircraftSpec } from "../core/types";
 import { isLight } from "./aircraft-profile";
+import { emergencyCoach, type EmergencyView } from "./coach-emergency";
 import { transportMessage, transportWarning } from "./coach-transport";
 import { headingDifference } from "./runway";
 
@@ -72,6 +73,7 @@ export interface CoachInput {
     autopilot?: boolean;
     approachArmed?: boolean;
     targetSpeed?: number;
+    emergency?: EmergencyView;
 }
 
 export interface CoachOutput {
@@ -85,9 +87,12 @@ export const pad = (heading: number) =>
 
 export function warningFor(input: CoachInput): string {
     const airborne = !input.onGround;
-    if (airborne && input.stallWarning > 0.25) return "失速警告：松杆推头，油门加满";
+    const powered = input.engineRunning;
+    if (airborne && input.stallWarning > 0.25) {
+        return powered ? "失速警告：松杆推头，油门加满" : "失速警告：松杆推头";
+    }
     if (airborne && input.heightFeet < 500 && input.verticalSpeed < -1000) {
-        return "下沉率过大：加油门，带杆";
+        return powered ? "下沉率过大：加油门，带杆" : "下沉太快：轻轻带杆";
     }
     if (airborne && Math.abs(input.bank) > 45) return "坡度过大：改平机翼";
     if (input.indicatedAirspeed > 140) return "超速：收油门，缓缓拉起";
@@ -145,6 +150,10 @@ export class Coach {
 
     update(input: CoachInput): CoachOutput {
         this.phase = input.onGround ? this.groundPhase(input) : this.airPhase(input);
+        return emergencyCoach(this.spec, input, this.routine(input));
+    }
+
+    private routine(input: CoachInput): CoachOutput {
         if (isLight(this.spec)) {
             return { phase: this.phase, message: this.message(input), warning: warningFor(input) };
         }

@@ -4,6 +4,7 @@ import type { AircraftSpec, AutoflightState, EngineState } from "./types";
 export function createEngineState(): EngineState {
     return {
         running: false,
+        failed: false,
         cranking: false,
         revolutionsPerMinute: 0,
         powerFraction: 0,

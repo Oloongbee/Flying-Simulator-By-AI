@@ -59,6 +59,10 @@ export class C172Airframe implements Airframe {
         this.aerodynamics.reset();
     }
 
+    failEngine(index: number): void {
+        if (index === 0) this.engine.state.failed = true;
+    }
+
     startOnGround(state: AircraftState, engineRunning: boolean): void {
         state.flapAngle = 0;
         this.engine.reset(engineRunning, engineRunning ? 650 : 0);

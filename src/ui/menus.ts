@@ -1,8 +1,8 @@
 /** Menu screens: loading, main menu, pause, settings, controls and result cards. */
 import type { TimeOfDay } from "../core/types";
-import type { LandingReport } from "../game/scoring";
+import type { Report } from "../game/reports";
 import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
-import { scenariosFor, type ScenarioId } from "../game/scenarios";
+import { menuScenarios, type ScenarioId } from "../game/scenarios";
 import { aircraftCards } from "./aircraft-cards";
 import type { Settings } from "../game/settings";
 import { controlsTable } from "./controls-page";
@@ -17,9 +17,6 @@ export interface MenuActions {
     quit(): void;
     settingsChanged(): void;
 }
-
-const touchdownPoint = (metres: number) =>
-    `跑道头${metres < 0 ? "前" : "后"} ${Math.abs(Math.round(metres))} 米`;
 
 type ScreenName = "none" | "loading" | "main" | "pause" | "settings" | "controls" | "result";
 
@@ -68,7 +65,7 @@ export class Menus {
         const settings = this.settings;
         const changed = () => this.actions.settingsChanged();
         const cards = element("div", "cards");
-        for (const scenario of scenariosFor(settings.aircraft)) {
+        for (const scenario of menuScenarios(settings.aircraft)) {
             const card = button("", () => this.actions.start(scenario.id), "card");
             card.append(
                 element("strong", "", scenario.title),
@@ -179,24 +176,14 @@ export class Menus {
         );
     }
 
-    showLanding(report: LandingReport): void {
+    showReport(report: Report): void {
         const table = element("table");
-        const offset = Math.abs(report.centrelineOffset).toFixed(1);
-        const side = report.centrelineOffset > 0 ? "偏右" : "偏左";
-        const rows: [string, string][] = [
-            ["接地下沉率", `${Math.round(report.sinkRate)} 英尺/分`],
-            ["接地速度", `${Math.round(report.speed)} 节`],
-            ["偏离中线", `${side} ${offset} 米`],
-            ["接地点", touchdownPoint(report.distancePastThreshold)],
-            ["弹跳次数", `${report.bounces} 次`],
-            ["偏流角", `${Math.abs(report.crabAngle).toFixed(1)} 度`],
-        ];
-        for (const [name, value] of rows) {
+        for (const [name, value] of report.rows) {
             const cells = [element("td", "", name), element("td", "value", value)];
             table.append(element("tr", "", ...cells));
         }
         this.showResult(
-            element("h2", "", `落地评分　${report.runwayName}`),
+            element("h2", "", report.title),
             element("p", "grade", `${report.grade}　${report.score} 分`),
             table,
             element("p", "", report.advice)

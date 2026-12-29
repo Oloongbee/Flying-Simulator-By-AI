@@ -44,6 +44,7 @@ export class FlightControlLaws {
         } else {
             this.augment(pilot, aircraft, output, plant, delta);
         }
+        output.rudder = clamp(output.rudder + pilot.rudderTrim, -1, 1);
         link.elevator = output.elevator;
         link.trim = output.elevatorTrim;
     }

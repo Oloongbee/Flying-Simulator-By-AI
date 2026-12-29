@@ -153,6 +153,7 @@ const update: CockpitUpdate = {
         speedBrake: param("brake", 0),
         spoilersArmed: !onGround,
         reverseThrust: reverse,
+        rudderTrim: 0,
     },
     instruments: { altimeterSetting: 29.92, headingBug: runway.heading, course: runway.heading },
     navigation: {

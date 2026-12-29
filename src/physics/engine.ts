@@ -46,6 +46,7 @@ export class Engine {
     reset(running: boolean, rpm: number): void {
         const state = this.state;
         state.running = running;
+        state.failed = false;
         state.cranking = false;
         state.revolutionsPerMinute = rpm;
         state.thrust = 0;
@@ -71,9 +72,9 @@ export class Engine {
         const sigma = density / SEA_LEVEL_DENSITY;
         const sparking = controls.ignition !== "off";
         const strength = controls.mixture / sigma;
-        const combustible = sparking && hasFuel && controls.mixture > 0.05;
+        const combustible = !state.failed && sparking && hasFuel && controls.mixture > 0.05;
 
-        state.cranking = controls.ignition === "start" && busVoltage > 18;
+        state.cranking = !state.failed && controls.ignition === "start" && busVoltage > 18;
         this.crankingTime = state.cranking ? this.crankingTime + delta : 0;
         if (!state.running && combustible && mixtureFactor(strength) > 0.3) {
             if ((this.crankingTime > 0.9 && rpm > 120) || rpm > 450) {

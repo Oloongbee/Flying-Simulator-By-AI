@@ -22,7 +22,11 @@ import { isLight, throttleFor, type ThrottleModel } from "./aircraft-profile";
 import { autopilotAdjustment, engageAutomation } from "./automation";
 import { Coach, type CoachOutput } from "./coach";
 import { createCoachInput, readCoachInput } from "./coach-input";
+import { healthyEnginesRunning, RudderHelp } from "./failures";
+import { Incident } from "./incident";
+import type { KeyResult } from "./key-actions";
 import { createNavigationState, updateNavigation } from "./navigation";
+import type { Report } from "./reports";
 import { FEET_PER_METRE } from "./runway";
 import type { ScenarioSetup } from "./scenarios";
 import { LandingTracker } from "./scoring";
@@ -60,6 +64,8 @@ export class Session {
     readonly instruments: InstrumentSettings;
     readonly tracker: LandingTracker;
     readonly coach: Coach;
+    readonly incident: Incident;
+    private readonly rudderHelp: RudderHelp;
     coaching: CoachOutput = { phase: "lineUp", message: "", warning: "" };
     override: Partial<ControlInputs> | null = null;
     private readonly laws: FlightControlLaws;
@@ -133,6 +139,8 @@ export class Session {
         this.laws = new FlightControlLaws(spec);
         this.laws.reset(this.model.state);
         this.tracker = new LandingTracker(spec);
+        this.incident = new Incident(spec, setup);
+        this.rudderHelp = new RudderHelp(spec);
         this.coach = new Coach(spec);
         this.coach.reset(setup.definition.plan, start.kind === "air");
         this.model.onTouchdown = (event) => {
@@ -193,6 +201,35 @@ export class Session {
         return engageAutomation(this.autoflight, this.state, !this.autoflight.state.autopilot);
     }
 
+    /** The landing card with the decision and failure rules applied. */
+    landingCard(): Report | null {
+        const report = this.tracker.report();
+        return report && this.incident.landing(report, this.state);
+    }
+
+    goAround(): KeyResult {
+        const state = this.state;
+        if (state.onGround) return { click: false, message: "复飞只能在空中用" };
+        this.incident.goAround(state);
+        const controls = this.pilot.controls;
+        const { heights, attitudes } = this.spec;
+        if (isLight(this.spec)) {
+            controls.throttle = controls.mixture = 1;
+            return { click: true, message: "复飞：油门已加满，带杆；正爬升后襟翼收到 20 度" };
+        }
+        const automatic = this.autoflight.state;
+        if (automatic.autopilot) {
+            const field = this.setup.target.airport.elevation * FEET_PER_METRE;
+            const altitude = field + heights.pattern;
+            this.autoflight.command({ kind: "goAround", altitude }, state);
+            return { click: true, message: "复飞：自动驾驶保持跑道方向爬升" };
+        }
+        if (automatic.approachArmed) this.command({ kind: "armApproach" });
+        this.releaseAutothrottle();
+        controls.throttle = 1;
+        return { click: true, message: `复飞：油门已加满，拉杆抬头到约 ${attitudes.climb} 度` };
+    }
+
     releaseAutothrottle(): void {
         if (!this.autoflight.state.autothrottle) return;
         this.autoflight.command({ kind: "toggleAutothrottle" }, this.state);
@@ -210,8 +247,12 @@ export class Session {
             pad,
             state.indicatedAirspeed,
             state.onGround,
-            state.engine.running
+            healthyEnginesRunning(state.engines)
         );
+        const { difficulty } = this.setup;
+        if (!this.autoflight.state.autopilot) {
+            this.rudderHelp.apply(this.pilot.controls, state, difficulty, delta);
+        }
         this.copy(this.pilot.controls, this.controls);
         const automatic = this.autoflight.state;
         this.assists.apply(
@@ -239,12 +280,18 @@ export class Session {
         this.autoflight.apply(this.controls, state, this.navigation, delta);
         // Levers moved by the automation stay where it left them.
         if (automatic.autothrottle) this.pilot.controls.throttle = this.controls.throttle;
-        if (automatic.autopilot) this.pilot.controls.elevatorTrim = this.controls.elevatorTrim;
+        if (automatic.autopilot) {
+            this.pilot.controls.elevatorTrim = this.controls.elevatorTrim;
+            this.pilot.controls.rudderTrim = this.controls.rudderTrim;
+        }
         if (this.override) Object.assign(this.controls, this.override);
         this.laws.apply(this.controls, state, this.surfaceControls, delta);
         this.model.step(this.surfaceControls, delta);
         this.tracker.observe(state.heightAboveGround);
         updateNavigation(this.navigation, this.setup.target, state.position);
+        this.incident.update(state, this.controls.throttle, this.coaching.phase, (engine) =>
+            this.model.failEngine(engine)
+        );
         this.coaching = this.coach.update(readCoachInput(this.coachInput, this));
     }
 

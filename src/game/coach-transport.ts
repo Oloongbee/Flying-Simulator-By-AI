@@ -8,9 +8,12 @@ export function transportWarning(spec: AircraftSpec, input: CoachInput): string 
     const speed = input.indicatedAirspeed;
     const height = input.heightFeet;
     const sink = -input.verticalSpeed;
-    if (airborne && input.stallWarning > 0.25) return "失速警告：松杆推头，油门加满";
+    const powered = input.engineRunning;
+    if (airborne && input.stallWarning > 0.25) {
+        return powered ? "失速警告：松杆推头，油门加满" : "失速警告：松杆推头";
+    }
     if (airborne && ((height < 500 && sink > 1100) || (height < 1500 && sink > 2000))) {
-        return "下沉率过大：加油门，带杆";
+        return powered ? "下沉率过大：加油门，带杆" : "下沉太快：轻轻带杆";
     }
     if (input.onGround && (input.pitch ?? 0) > spec.attitudes.tailStrike - 1.5 && speed > 40) {
         return "机尾快擦地了：松一点杆";

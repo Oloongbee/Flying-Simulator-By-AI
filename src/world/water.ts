@@ -82,18 +82,32 @@ void main() {
     float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(view, normal), 0.0), 5.0);
     fresnel = min(fresnel, 0.6);
 
+    float haze = 0.0;
+    float ceiling = -1.0;
+    #if defined(USE_FOG) && !defined(FOG_EXP2)
+        haze = fogFar;
+        ceiling = float(int(fogNear + 0.5) / 4) - 1.0;
+    #endif
+    // Overcast takes the sun off the water; thick haze most of it.
+    float overcast = ceiling < 0.0 ? 0.0 : 1.0 - smoothstep(ceiling, ceiling + OVERCAST_DEPTH, cameraPosition.y);
+    float dull = max(overcast, haze > 0.0 ? haziness(haze) * 0.8 : 0.0);
+
     float light = preset == 3 ? 0.12 : preset == 1 ? 1.0 : 0.6;
+    light *= 1.0 - 0.3 * dull;
     float depth = min(seaDepth(world), islandDepth(world));
     vec3 body = mix(vec3(0.20, 0.42, 0.42), vec3(0.045, 0.17, 0.27), smoothstep(1.0, 14.0, depth)) * light;
     float patches = texture2D(noiseMap, world / 3900.0 + time * 0.0004).g;
     body *= 0.85 + 0.3 * patches;
-    vec3 color = mix(body, atmosphereSky(normalize(reflected), preset), fresnel);
+    vec3 mirrored = normalize(reflected);
+    vec3 above = atmosphereSky(mirrored, preset);
+    above = mix(above, veilColour(preset, 0.0, ceiling), skyVeil(mirrored, 0.0, haze, ceiling));
+    vec3 color = mix(body, above, fresnel);
 
     // Glitter widens with distance as unresolved waves act as roughness.
     vec3 sun = SKY_SUN[preset];
     float facing = max(dot(reflected, sun), 0.0);
     float sharpness = mix(60.0, 420.0, calm);
-    color += SKY_GLOW[preset] * pow(facing, sharpness) * (preset == 3 ? 1.2 : 0.95);
+    color += SKY_GLOW[preset] * pow(facing, sharpness) * (preset == 3 ? 1.2 : 0.95) * (1.0 - dull);
 
     float surf = texture2D(noiseMap, world / 37.0 + vec2(time * 0.012, 0.0)).b;
     float wash = sin(depth * 3.2 - time * 1.3 + surf * 7.0) * 0.5 + 0.5;

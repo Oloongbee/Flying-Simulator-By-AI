@@ -1,3 +1,6 @@
+/** Seconds until a failed engine has feathered its propeller. */
+const FEATHER_TIME = 3;
+
 /** Free turbine turboprop with a constant speed propeller and a beta / reverse range. */
 import type { ControlInputs } from "../../core/types";
 import { SEA_LEVEL_DENSITY } from "../atmosphere";
@@ -8,6 +11,7 @@ const IDLE_POWER = 0.05;
 
 export class TurbopropEngine extends TurbineEngine {
     private readonly disc: number;
+    private failedTime = 0;
 
     constructor(private readonly data: TurbopropData) {
         super();
@@ -49,6 +53,8 @@ export class TurbopropEngine extends TurbineEngine {
     reset(running: boolean, throttle: number, environment: EngineEnvironment): void {
         const state = this.state;
         state.running = running;
+        state.failed = false;
+        this.failedTime = 0;
         state.cranking = false;
         state.highSpool = running ? this.command(throttle, environment) : 0;
         state.lowSpool = 0;
@@ -77,7 +83,12 @@ export class TurbopropEngine extends TurbineEngine {
         const state = this.state;
         const running = this.combustion(controls, environment);
         const reversing =
-            controls.reverseThrust > 0.05 && controls.throttle < 0.08 && environment.onGround;
+            !state.failed &&
+            controls.reverseThrust > 0.05 &&
+            controls.throttle < 0.08 &&
+            environment.onGround;
+        this.failedTime = state.failed ? this.failedTime + delta : 0;
+        const feathered = this.failedTime >= FEATHER_TIME;
         state.reverser = clamp(state.reverser + (reversing ? delta : -delta) / 1.5, 0, 1);
 
         const reverse = reversing ? clamp(controls.reverseThrust, 0, 1) * state.reverser : 0;
@@ -91,12 +102,14 @@ export class TurbopropEngine extends TurbineEngine {
         const power = running ? this.powerAt(state.highSpool, environment.density) : 0;
 
         const windmill = clamp(environment.speed / 60, 0, 1);
-        const governed = running
-            ? 1050 * clamp((state.highSpool - 15) / 45, 0, 1) +
-              (this.data.governedSpeed - 1050) * Math.max(windmill, clamp(power * 5, 0, 1))
-            : state.cranking
-              ? 250
-              : environment.speed * 3;
+        const governed = feathered
+            ? 0
+            : running
+              ? 1050 * clamp((state.highSpool - 15) / 45, 0, 1) +
+                (this.data.governedSpeed - 1050) * Math.max(windmill, clamp(power * 5, 0, 1))
+              : state.cranking
+                ? 250
+                : environment.speed * 3;
         state.revolutionsPerMinute +=
             (governed - state.revolutionsPerMinute) * Math.min(1, delta / 1.2);
 
@@ -110,7 +123,11 @@ export class TurbopropEngine extends TurbineEngine {
                 : 1;
             state.thrust = forward * fine + (backward - forward * fine) * state.reverser;
         } else {
-            state.thrust = -0.5 * environment.density * environment.speed ** 2 * this.disc * 0.02;
+            const pressure = 0.5 * environment.density * environment.speed ** 2 * this.disc;
+            // A feathered propeller turns its blades edge-on and hardly drags.
+            const drag = -pressure * (feathered ? 0.004 : state.failed ? 0.05 : 0.02);
+            const share = state.failed ? Math.min(1, delta / 0.8) : 1;
+            state.thrust += (drag - state.thrust) * share;
         }
         const temperature = running ? 1050 + 400 * power : 60;
         state.exhaustGasTemperature +=

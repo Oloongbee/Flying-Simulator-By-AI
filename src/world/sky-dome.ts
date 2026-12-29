@@ -1,5 +1,5 @@
 /** Sky dome: shared sky colour plus sun or moon disc, stars and thin cirrus. */
-import { BackSide, Mesh, ShaderMaterial, SphereGeometry, type Texture } from "three";
+import { BackSide, Mesh, ShaderMaterial, SphereGeometry, Vector2, type Texture } from "three";
 import { SKY_GLSL } from "./atmosphere-fog";
 
 const VERTEX = /* glsl */ `
@@ -13,6 +13,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 uniform int preset;
 uniform float time;
+uniform vec2 weather; // haze extinction, ceiling (negative: none)
 uniform sampler2D noiseMap;
 varying vec3 vDirection;
 ${SKY_GLSL}
@@ -56,6 +57,19 @@ void main() {
         color = mix(color, tint, cirrus * 0.42);
     }
 
+    float hidden = skyVeil(direction, cameraPosition.y, weather.x, weather.y);
+    if (hidden > 0.0) {
+        vec3 veil = veilColour(preset, cameraPosition.y, weather.y)
+            * cloudTops(direction, cameraPosition, weather.y);
+        if (cameraPosition.y < weather.y && direction.y > 0.0) {
+            // Soft lumps on the underside, gone towards the horizon to meet the fog.
+            vec2 base = direction.xz / (direction.y + 0.12) + time * 0.004;
+            float lumps = texture2D(noiseMap, base * 0.11).g + texture2D(noiseMap, base * 0.37).b - 1.0;
+            veil *= 1.0 + (lumps * 0.16 - 0.06) * smoothstep(0.02, 0.35, direction.y);
+        }
+        color = mix(color, veil, hidden);
+    }
+
     color += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
     gl_FragColor = vec4(color, 1.0);
 }
@@ -64,12 +78,18 @@ void main() {
 export interface SkyDome {
     mesh: Mesh;
     setPreset(index: number): void;
+    setWeather(haze: number, ceiling: number | null): void;
     update(time: number): void;
 }
 
 export function createSkyDome(noiseMap: Texture): SkyDome {
     const material = new ShaderMaterial({
-        uniforms: { preset: { value: 1 }, time: { value: 0 }, noiseMap: { value: noiseMap } },
+        uniforms: {
+            preset: { value: 1 },
+            time: { value: 0 },
+            weather: { value: new Vector2(0, -1) },
+            noiseMap: { value: noiseMap },
+        },
         vertexShader: VERTEX,
         fragmentShader: FRAGMENT,
         side: BackSide,
@@ -84,6 +104,9 @@ export function createSkyDome(noiseMap: Texture): SkyDome {
         mesh,
         setPreset: (index) => {
             material.uniforms.preset.value = index;
+        },
+        setWeather: (haze, ceiling) => {
+            material.uniforms.weather.value.set(haze, ceiling ?? -1);
         },
         update: (time) => {
             material.uniforms.time.value = time;

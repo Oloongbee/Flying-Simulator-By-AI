@@ -71,6 +71,8 @@ export interface Airframe {
     /** Writes pitch, yaw and roll inertia into x, y, z. */
     inertia(mass: number, target: Vector3): void;
     reset(): void;
+    /** Stops one engine for good; only a reset repairs it. */
+    failEngine(index: number): void;
     startOnGround(state: AircraftState, engineRunning: boolean): void;
     restingAttitude(mass: number): { height: number; pitch: number };
     /** Sets engines, flaps and gear for flight and returns the trimmed attitude. */

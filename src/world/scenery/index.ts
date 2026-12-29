@@ -1,11 +1,12 @@
 /** Man-made scenery and vegetation. */
 import { Group, Mesh, MeshLambertMaterial } from "three";
-import type { LightingState, SurfaceKind, WorldUpdate } from "../../core/types";
+import type { LightingState, SkyConditions, SurfaceKind, WorldUpdate } from "../../core/types";
+import { lightBoost } from "../weather";
 import { createHarbor } from "../harbor/index";
 import { createAirportObjects } from "./airport-objects";
 import { HOME_FIELD, surfaceAt, toWorld, VALLEY_FIELD } from "./airfield";
 import { MeshBuilder } from "./builder";
-import { createGround } from "./ground";
+import { createGround, createWetness } from "./ground";
 import { createLandmarks } from "./landmarks";
 import { createAirportLights, createLightPoints, updateLightPoints } from "./lights";
 import { ObstacleGrid } from "./obstacles";
@@ -27,6 +28,7 @@ export interface Scenery {
     obstacleAt(east: number, up: number, south: number): boolean;
     surfaceAt(east: number, south: number): SurfaceKind | null;
     update(update: WorldUpdate, lighting: LightingState): void;
+    setSky(sky: SkyConditions): void;
 }
 
 export function createScenery(context: SceneryContext): Scenery {
@@ -73,7 +75,9 @@ export function createScenery(context: SceneryContext): Scenery {
     }
     const housingMesh = new Mesh(housings.build(), new MeshLambertMaterial({ vertexColors: true }));
 
-    group.add(createGround(), objects.group, landmarks.group, town.group, trees.group);
+    const ground = createGround();
+    const setWetness = createWetness(ground);
+    group.add(ground, objects.group, landmarks.group, town.group, trees.group);
     group.add(
         harbor.group,
         housingMesh,
@@ -87,6 +91,10 @@ export function createScenery(context: SceneryContext): Scenery {
         surfaceAt,
         obstacleAt: (east, up, south) =>
             obstacles.contains(east, up, south) || trees.obstacleAt(east, up, south),
+        setSky(sky) {
+            lights.setBoost(lightBoost(sky));
+            setWetness(sky.rain);
+        },
         update(update, lighting) {
             const { cameraPosition, groundWind, time, delta } = update;
             lights.update(cameraPosition, lighting, time);

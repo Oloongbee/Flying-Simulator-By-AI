@@ -1,9 +1,19 @@
 /** Scenario start states computed from airport geometry, the aircraft and the chosen weather. */
 import { Vector3 } from "three";
 import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
-import type { AircraftId, AircraftSpec, Airport, TimeOfDay, WeatherSettings } from "../core/types";
+import { CLEAR_SKY } from "../core/sky";
+import type {
+    AircraftId,
+    AircraftSpec,
+    Airport,
+    SkyConditions,
+    TimeOfDay,
+    WeatherSettings,
+} from "../core/types";
 import { HARBOR_AIRPORT, HOME_AIRPORT, VALLEY_AIRPORT } from "../world/layout";
 import { isJet, isLight } from "./aircraft-profile";
+import { lowVisibilityWeather } from "./decision";
+import { randomSeed } from "./random";
 import { endIntoWind, METRES_PER_NAUTICAL_MILE, pointOnRunway, type RunwayTarget } from "./runway";
 import {
     approachHeightFeet,
@@ -23,8 +33,12 @@ export interface ScenarioOptions {
     difficulty: Difficulty;
     timeOfDay: TimeOfDay;
     weather: WeatherSettings;
+    /** Defaults to a clear sky. */
+    sky?: SkyConditions;
     /** Defaults to the Cessna. */
     aircraft?: AircraftId;
+    /** Repeats the random draw of the emergency scenarios. */
+    seed?: number;
 }
 
 export type StartState =
@@ -51,8 +65,10 @@ export interface ScenarioSetup {
     /** Runway used for the take-off; differs from `target` on a transfer. */
     departure: RunwayTarget;
     weather: WeatherSettings;
+    sky: SkyConditions;
     timeOfDay: TimeOfDay;
     difficulty: Difficulty;
+    seed: number;
 }
 
 function airportFor(spec: AircraftSpec, id: ScenarioId): Airport {
@@ -115,7 +131,14 @@ export function buildScenario(id: ScenarioId, options: ScenarioOptions): Scenari
     const aircraft = options.aircraft ?? "c172";
     const spec = AIRCRAFT_SPECS[aircraft];
     const definition = findScenario(id, aircraft);
-    const weather = { ...options.weather };
+    let weather = { ...options.weather };
+    let sky = { ...(options.sky ?? CLEAR_SKY) };
+    const seed = options.seed ?? randomSeed();
+    // The menu's weather does not make the low visibility approach any easier.
+    if (definition.id === "lowVisibility") {
+        const { elevation } = airportFor(spec, definition.id);
+        ({ weather, sky } = lowVisibilityWeather(seed, elevation));
+    }
     let timeOfDay = options.timeOfDay;
     if (definition.id === "nightLanding") timeOfDay = "night";
     if (definition.id === "crosswind") {
@@ -141,6 +164,8 @@ export function buildScenario(id: ScenarioId, options: ScenarioOptions): Scenari
         aircraft,
         definition,
         weather,
+        sky,
+        seed,
         timeOfDay,
         difficulty: options.difficulty,
         target: home,
@@ -149,6 +174,7 @@ export function buildScenario(id: ScenarioId, options: ScenarioOptions): Scenari
     switch (definition.id) {
         case "takeoff":
         case "pattern":
+        case "engineFailure":
             return { ...base, start: lineUp };
         case "transfer":
             if (isJet(spec)) return { ...base, start: lineUp };

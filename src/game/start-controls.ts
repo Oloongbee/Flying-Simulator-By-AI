@@ -27,6 +27,7 @@ export function startControls(setup: ScenarioSetup, airThrottle = 0): ControlInp
         speedBrake: 0,
         spoilersArmed: false,
         reverseThrust: 0,
+        rudderTrim: 0,
     } satisfies Partial<ControlInputs>);
     Object.assign(controls.switches, {
         battery: running,

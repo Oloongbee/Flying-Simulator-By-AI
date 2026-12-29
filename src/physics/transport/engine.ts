@@ -24,10 +24,13 @@ export abstract class TurbineEngine {
     protected combustion(controls: ControlInputs, environment: EngineEnvironment): boolean {
         const state = this.state;
         const fed =
-            environment.fuelAvailable && controls.mixture >= 0.1 && controls.ignition !== "off";
+            !state.failed &&
+            environment.fuelAvailable &&
+            controls.mixture >= 0.1 &&
+            controls.ignition !== "off";
         if (!fed) state.running = false;
-        state.cranking =
-            !state.running && controls.ignition === "start" && environment.batteryPowered;
+        const starter = controls.ignition === "start" && environment.batteryPowered;
+        state.cranking = !state.failed && !state.running && starter;
         if (state.cranking && fed && state.highSpool >= 22) state.running = true;
         return state.running;
     }

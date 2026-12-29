@@ -1,6 +1,7 @@
 /** Player preferences, persisted in localStorage. */
 import { AIRCRAFT_ORDER } from "../core/aircraft-specs";
-import type { AircraftId, TimeOfDay, WeatherSettings } from "../core/types";
+import { CLEAR_SKY } from "../core/sky";
+import type { AircraftId, SkyConditions, TimeOfDay, WeatherSettings } from "../core/types";
 import type { Difficulty } from "./scenarios";
 
 export type Quality = "low" | "medium" | "high";
@@ -12,6 +13,8 @@ export interface Settings {
     difficulty: Difficulty;
     timeOfDay: TimeOfDay;
     weather: WeatherSettings;
+    /** `ceiling` is metres above sea level. */
+    sky: SkyConditions;
     volume: number;
     mouseSensitivity: number;
     invertPitch: boolean;
@@ -28,6 +31,7 @@ export function defaultSettings(): Settings {
         difficulty: "standard",
         timeOfDay: "noon",
         weather: { windDirection: 100, windSpeed: 5, gustSpeed: 7, turbulence: 0.15 },
+        sky: { ...CLEAR_SKY },
         volume: 0.8,
         mouseSensitivity: 1,
         invertPitch: false,
@@ -41,7 +45,8 @@ export function loadSettings(): Settings {
     try {
         const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
         const weather = { ...settings.weather, ...stored.weather };
-        const merged: Settings = { ...settings, ...stored, weather };
+        const sky = { ...settings.sky, ...stored.sky };
+        const merged: Settings = { ...settings, ...stored, weather, sky };
         if (!AIRCRAFT_ORDER.includes(merged.aircraft)) merged.aircraft = "c172";
         return merged;
     } catch {

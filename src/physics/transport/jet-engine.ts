@@ -47,6 +47,7 @@ export class JetEngine extends TurbineEngine {
     reset(running: boolean, throttle: number, environment: EngineEnvironment): void {
         const state = this.state;
         state.running = running;
+        state.failed = false;
         state.cranking = false;
         state.lowSpool = running ? this.command(throttle, environment) : this.windmill(environment);
         state.highSpool = running ? 60 + (state.lowSpool - GROUND_IDLE) * 0.475 : state.lowSpool;
@@ -75,7 +76,10 @@ export class JetEngine extends TurbineEngine {
         const running = this.combustion(controls, environment);
 
         const reversing =
-            controls.reverseThrust > 0.05 && controls.throttle < 0.08 && environment.onGround;
+            !state.failed &&
+            controls.reverseThrust > 0.05 &&
+            controls.throttle < 0.08 &&
+            environment.onGround;
         state.reverser = clamp(state.reverser + (reversing ? delta : -delta) / 1.5, 0, 1);
 
         let low = state.lowSpool;
@@ -109,7 +113,10 @@ export class JetEngine extends TurbineEngine {
             // The reverser redirects about 40 % of the thrust forward.
             state.thrust = this.thrustAt(state.lowSpool, environment) * (1 - 1.4 * state.reverser);
         } else {
-            state.thrust = -0.03 * this.data.thrust * environment.mach;
+            const drag = -0.03 * this.data.thrust * environment.mach;
+            // A failure loses its thrust while the fan runs down, not in one step.
+            const share = state.failed ? Math.min(1, delta / 1.2) : 1;
+            state.thrust += (drag - state.thrust) * share;
         }
         const exhaust = running ? 750 + 850 * (state.lowSpool / 100) ** 3 : 60;
         state.exhaustGasTemperature +=

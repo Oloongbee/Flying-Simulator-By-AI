@@ -12,6 +12,7 @@ export interface KeySource {
 
 /** Lever travel per second; jets need finer steps. */
 const THROTTLE_RATE = { piston: 0.55, turboprop: 0.4, turbofan: 0.3 };
+const RUDDER_TRIM_RATE = 0.15;
 const IGNITION: IgnitionPosition[] = ["off", "right", "left", "both"];
 
 export class Pilot {
@@ -178,6 +179,10 @@ export class Pilot {
             0,
             1
         );
+        if (this.spec.engineKind !== "piston") {
+            const yaw = keys.axis("Period", "Comma") * RUDDER_TRIM_RATE * delta;
+            controls.rudderTrim = clamp(controls.rudderTrim + yaw, -1, 1);
+        }
         this.updateReverse(delta, keys.held.has("KeyY") || !!pad?.reverse, onGround);
         const trim = keys.axis("KeyG", "KeyT") || (pad?.trimRate ?? 0);
         controls.elevatorTrim = clamp(controls.elevatorTrim + trim * 0.12 * delta, -1, 1);

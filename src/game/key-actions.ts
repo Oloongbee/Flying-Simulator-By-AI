@@ -79,9 +79,8 @@ export function pressFlightKey(session: Session, code: string): KeyResult | null
         case "Quote":
             // The repeat timer in the session sends the change.
             return spec.autoflight ? null : refused("这架飞机没有自动驾驶");
-        case "Comma":
-        case "Period":
-            return spec.engineKind === "piston" ? null : refused("涡轮发动机不用调混合比");
+        case "KeyO":
+            return session.goAround();
         default:
             return null;
     }

@@ -10,11 +10,18 @@ export function powerField(spec: AircraftSpec, state: AircraftState, controls: C
     const jet = spec.engineKind === "turbofan";
     let total = 0;
     let reverser = 0;
-    for (const engine of state.engines) {
+    let failed = "";
+    let working = 0;
+    for (const [index, engine] of state.engines.entries()) {
+        if (engine.failed) {
+            failed += `　${index + 1} 发停车`;
+            continue;
+        }
+        working++;
         total += jet ? engine.lowSpool : engine.torque;
         reverser = Math.max(reverser, engine.reverser);
     }
-    const value = `${Math.round(total / state.engines.length)}%`;
+    const value = `${Math.round(total / Math.max(1, working))}%${failed}`;
     return reverser > 0.1 || controls.reverseThrust > 0.1
         ? `反推 · ${value}`
         : `${lever} · ${value}`;

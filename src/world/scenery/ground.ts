@@ -265,3 +265,17 @@ export function createGround(): Group {
     }
     return group;
 }
+
+/** Darkens the pavement (not its markings) in rain. */
+export function createWetness(ground: Group): (rain: number) => void {
+    const pavement = ground.children
+        .filter((child): child is Mesh => child instanceof Mesh && child.renderOrder <= 4)
+        .map((mesh) => mesh.material as MeshLambertMaterial)
+        .map((material) => ({ material, dry: material.color.clone() }));
+    return (rain) => {
+        const wetness = Math.min(1, rain * 2);
+        for (const { material, dry } of pavement) {
+            material.color.copy(dry).multiplyScalar(1 - 0.4 * wetness);
+        }
+    };
+}

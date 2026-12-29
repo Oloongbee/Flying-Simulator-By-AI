@@ -90,6 +90,10 @@ function transportPenalties(spec: AircraftSpec, data: LandingData) {
     ];
 }
 
+export function gradeFor(score: number): LandingReport["grade"] {
+    return score >= 90 ? "优秀" : score >= 75 ? "良好" : score >= 55 ? "合格" : "需要练习";
+}
+
 export function assessLanding(
     data: LandingData,
     spec: AircraftSpec = AIRCRAFT_SPECS.c172
@@ -99,7 +103,7 @@ export function assessLanding(
     const total = penalties.reduce((sum, item) => sum + item.points, offRunwayPenalty);
     const score = Math.round(Math.max(0, 100 - total));
     const worst = penalties.reduce((a, b) => (b.points > a.points ? b : a));
-    const grade = score >= 90 ? "优秀" : score >= 75 ? "良好" : score >= 55 ? "合格" : "需要练习";
+    const grade = gradeFor(score);
     let advice = score < 90 && worst.points > 3 ? worst.advice : "很稳的一次落地，继续保持。";
     if (!data.onRunway) advice = "没有落在跑道上：对不准时尽早复飞，重新进近。";
     return { ...data, score, grade, advice };

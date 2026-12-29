@@ -42,12 +42,21 @@ export class Autoflight {
     private trim = 0;
     private rudderIntegral = 0;
     private approachFlaps: number | null = null;
+    private yawTrim = 0;
+    private around = false;
+    /** Full thrust until the go-around has stopped the descent. */
+    private fullThrust = false;
 
     constructor(private readonly spec: AircraftSpec) {
         this.state = createAutoflightState(spec);
         this.plant = new Plant(spec);
         this.guidance = new Guidance(spec);
         this.autothrottle = new Autothrottle(spec);
+    }
+
+    /** True from the go-around command until the climb is over. */
+    get goingAround(): boolean {
+        return this.around;
     }
 
     /** Call after every flight model reset. `course` is the landing direction in degrees. */
@@ -59,6 +68,7 @@ export class Autoflight {
         this.chosen.heading = this.chosen.altitude = this.chosen.speed = -RECENT;
         this.engaging = this.engagingThrottle = false;
         this.approachFlaps = null;
+        this.around = this.fullThrust = false;
     }
 
     command(command: AutoflightCommand, aircraft: AircraftState): void {
@@ -71,7 +81,11 @@ export class Autoflight {
             case "toggleAutothrottle":
                 this.toggleAutothrottle(aircraft);
                 break;
+            case "goAround":
+                this.goAround(command.altitude, aircraft);
+                break;
             case "armApproach":
+                this.around = false;
                 if (state.approachArmed) {
                     state.approachArmed = false;
                     this.guidance.resetApproach();
@@ -110,6 +124,33 @@ export class Autoflight {
                 break;
             }
         }
+    }
+
+    /** Leaves the approach and climbs straight ahead to `altitude` feet. */
+    private goAround(altitude: number, aircraft: AircraftState): void {
+        const state = this.state;
+        if (aircraft.onGround) return;
+        state.approachArmed = false;
+        this.guidance.resetApproach();
+        this.approachFlaps = null;
+        this.around = this.fullThrust = true;
+        state.targetHeading = ((Math.round(this.guidance.course) % 360) + 360) % 360;
+        state.targetAltitude = Math.round(altitude / 100) * 100;
+        state.verticalMode = "altitude";
+        state.autothrottle = true;
+        this.engagingThrottle = false;
+        state.targetSpeed = this.spec.speeds.initialClimb;
+        this.chosen.heading = this.chosen.altitude = this.chosen.speed = aircraft.time;
+    }
+
+    /** Raises the speed once the flaps are in and ends the mode at the selected altitude. */
+    private followGoAround(controls: ControlInputs, aircraft: AircraftState): void {
+        const state = this.state;
+        const { pattern } = this.spec.speeds;
+        if (controls.flapLever <= 0.5 && state.targetSpeed < pattern) state.targetSpeed = pattern;
+        const error = state.targetAltitude * 0.3048 - aircraft.altitude;
+        if (Math.abs(error) < MINIMUM_HEIGHT) this.around = this.fullThrust = false;
+        if (aircraft.velocity.y > 5 || error < 60) this.fullThrust = false;
     }
 
     private toggleAutopilot(aircraft: AircraftState): void {
@@ -169,13 +210,19 @@ export class Autoflight {
         }
         const plant = this.plant.update(aircraft);
         if (this.engaging) this.takeOver(controls, aircraft);
+        if (this.around) this.followGoAround(controls, aircraft);
         this.guidance.update(state, aircraft, navigation, step);
+        // Pull up briskly while still sinking.
+        if (this.fullThrust) this.guidance.demand.gain = 1.4;
         this.guidance.publish(state, aircraft);
         this.director(aircraft);
         if (this.guidance.established && !aircraft.onGround) {
             this.approachSpeed(controls, aircraft);
         }
-        if (state.autothrottle) {
+        if (state.autothrottle && this.fullThrust) {
+            controls.throttle = approach(controls.throttle, 1, 0.8 * step);
+            this.autothrottle.engage(controls, aircraft);
+        } else if (state.autothrottle) {
             if (this.engagingThrottle) this.autothrottle.engage(controls, aircraft);
             this.engagingThrottle = false;
             const retard = this.guidance.flaring && aircraft.heightAboveGround < 9;
@@ -194,6 +241,7 @@ export class Autoflight {
         this.rudder = controls.rudder;
         this.rollLoop.integral = 0;
         this.rudderIntegral = 0;
+        this.yawTrim = controls.rudderTrim;
         this.guidance.engage(aircraft);
     }
 
@@ -227,6 +275,18 @@ export class Autoflight {
         this.state.targetSpeed = Math.round(Math.min(speed, maximumSpeed(this.spec, controls)));
     }
 
+    /** The demanded path, lowered when the speed runs short. */
+    private protectedPath(controls: ControlInputs, aircraft: AircraftState): number {
+        const { path } = this.guidance.demand;
+        const margin = this.around ? 0 : 3;
+        const shortfall =
+            minimumSpeed(this.spec, controls.flapLever) - margin - aircraft.indicatedAirspeed;
+        if (shortfall <= 0 || this.guidance.flaring) return path;
+        const lower = pathAngle(aircraft) - 0.004 * shortfall;
+        // Close to the ground on one engine a go-around keeps climbing gently and gains speed.
+        return Math.min(path, this.around ? Math.max(lower, 0.015) : lower);
+    }
+
     private fly(
         controls: ControlInputs,
         aircraft: AircraftState,
@@ -235,14 +295,10 @@ export class Autoflight {
     ): void {
         const { demand } = this.guidance;
         const ground = aircraft.onGround;
-        let path = demand.path;
-        const shortfall =
-            minimumSpeed(this.spec, controls.flapLever) - 3 - aircraft.indicatedAirspeed;
-        if (shortfall > 0 && !this.guidance.flaring) {
-            path = Math.min(path, pathAngle(aircraft) - 0.004 * shortfall);
-        }
+        const path = this.protectedPath(controls, aircraft);
         const speed = plant.speed;
-        const limit = ((this.guidance.flaring ? 0.15 : 0.08) * GRAVITY) / speed;
+        const brisk = this.guidance.flaring || this.fullThrust;
+        const limit = ((brisk ? 0.15 : 0.08) * GRAVITY) / speed;
         const pathRate = clamp(demand.gain * (path - pathAngle(aircraft)), -limit, limit);
         let elevator: number;
         if (ground) {
@@ -259,13 +315,26 @@ export class Autoflight {
             ? clamp(-0.05 * aircraft.bank, -0.5, 0.5)
             : this.rollLoop.step(rollRate, aircraft, plant, delta);
         const rudder = this.rudderDemand(aircraft, plant, delta);
+        this.trimYaw(aircraft, plant, delta);
         this.elevator = approach(this.elevator, elevator, 2 * delta);
         this.aileron = approach(this.aileron, aileron, 2 * delta);
         this.rudder = approach(this.rudder, rudder, 2 * delta);
         controls.elevator = this.elevator;
         controls.aileron = this.aileron;
-        controls.rudder = this.rudder;
+        // With the heading held on the rudder, the demand is the total deflection.
+        const steering = this.guidance.demand.rudderHeading !== null;
+        controls.rudder = steering ? clamp(this.rudder - this.yawTrim, -1, 1) : this.rudder;
+        controls.rudderTrim = this.yawTrim;
         controls.elevatorTrim = this.trim;
+    }
+
+    /** Carries the asymmetric thrust in the rudder trim, where it stays on disconnection. */
+    private trimYaw(aircraft: AircraftState, plant: Plant, delta: number): void {
+        if (aircraft.onGround) {
+            this.yawTrim = approach(this.yawTrim, 0, 0.15 * delta);
+        } else if (aircraft.engines.some((engine) => engine.failed)) {
+            this.yawTrim = plant.followAsymmetry(this.yawTrim, aircraft, 1.5, delta);
+        }
     }
 
     private rudderDemand(aircraft: AircraftState, plant: Plant, delta: number): number {

@@ -163,6 +163,11 @@ export class FlightModel {
         this.airborneTime = 0;
     }
 
+    /** Engine 0 is the left-most one. A failed engine stays dead until the next reset. */
+    failEngine(index: number): void {
+        this.airframe.failEngine(index);
+    }
+
     resetOnGround({ position, heading, engineRunning }: GroundReset): void {
         this.clear(heading);
         const state = this.state;

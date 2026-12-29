@@ -29,7 +29,9 @@ export function readCoachInput(input: CoachScratch, session: Session): CoachInpu
         mach: state.mach,
         heading: state.heading,
         onGround: state.onGround,
-        engineRunning: state.engine.running,
+        // False only with every engine stopped; one failed engine is the emergency view's matter.
+        engineRunning: state.engines.some((engine) => engine.running),
+        emergency: session.incident.view(state),
         revolutionsPerMinute: state.engine.revolutionsPerMinute,
         stallWarning: state.stallWarning,
         fuelTotal: state.fuelLeft + state.fuelRight,

@@ -49,6 +49,8 @@ export interface ControlInputs {
     speedBrake: number;
     /** Ground spoilers deploy by themselves at touchdown. */
     spoilersArmed: boolean;
+    /** -1 left … +1 right; adds to the pedals. Used against asymmetric thrust. */
+    rudderTrim: number;
     /** 0 … 1 reverse thrust; only effective with the throttle at idle and weight on wheels. */
     reverseThrust: number;
 }
@@ -56,6 +58,8 @@ export interface ControlInputs {
 export interface EngineState {
     /** True while combustion sustains itself. */
     running: boolean;
+    /** Damaged for good: it cannot burn fuel again. */
+    failed: boolean;
     cranking: boolean;
     revolutionsPerMinute: number;
     /** 0 … 1 fraction of the rated 180 hp currently delivered to the propeller. */
@@ -206,6 +210,16 @@ export interface WeatherSettings {
     turbulence: number;
 }
 
+/** What limits the view. Heights and distances in metres. */
+export interface SkyConditions {
+    /** Meteorological visibility below the cloud; 40000 is a clear day. */
+    visibility: number;
+    /** Base of a solid overcast above sea level; null without one. */
+    ceiling: number | null;
+    /** 0 dry … 1 heavy rain. */
+    rain: number;
+}
+
 export interface WindField {
     settings: WeatherSettings;
     /** Writes the air velocity (world frame, m/s, direction the air moves TO) into `target`. */
@@ -271,6 +285,7 @@ export interface World {
     airports: Airport[];
     lighting: LightingState;
     setTimeOfDay(timeOfDay: TimeOfDay): void;
+    setSky(sky: SkyConditions): void;
     update(update: WorldUpdate): void;
     /** 0 … 1, how deep the camera is inside a cloud. */
     cloudDensityAt(position: Vector3): number;
@@ -366,6 +381,8 @@ export type AutoflightCommand =
     | { kind: "toggleAutopilot" }
     | { kind: "toggleAutothrottle" }
     | { kind: "armApproach" }
+    /** Climb straight ahead to `altitude` feet above sea level at climb power. */
+    | { kind: "goAround"; altitude: number }
     | { kind: "changeHeading"; delta: number }
     | { kind: "changeAltitude"; delta: number }
     | { kind: "changeVerticalSpeed"; delta: number }

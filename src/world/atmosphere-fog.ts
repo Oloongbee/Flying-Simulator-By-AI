@@ -1,10 +1,14 @@
 /**
  * Aerial perspective for every fogged material, sharing its colour function with the sky dome.
- * Scene fog is encoded as: Fog.near = time-of-day index, Fog.far = extinction per metre.
+ * Scene fog carries the time of day and the weather in Fog.near and Fog.far, see weather.ts.
+ * Materials that define FOG_LIGHT (light points) fade out instead of turning into haze.
  */
 import { Fog, ShaderChunk } from "three";
-import type { TimeOfDay } from "../core/types";
+import { CLEAR_SKY } from "../core/sky";
+import type { SkyConditions, TimeOfDay } from "../core/types";
 import { PRESET_GLSL, SKY_PRESETS, TIMES_OF_DAY } from "./sky-presets";
+import { encodeFog } from "./weather";
+import { WEATHER_GLSL } from "./weather-glsl";
 
 /** Extinction coefficient at sea level; gives roughly 40 km visibility at noon. */
 const EXTINCTION: Record<TimeOfDay, number> = {
@@ -17,6 +21,7 @@ const EXTINCTION: Record<TimeOfDay, number> = {
 /** Returns display-space colour, without sun disc, stars or cirrus. */
 export const SKY_GLSL = /* glsl */ `
 ${PRESET_GLSL}
+${WEATHER_GLSL}
 vec3 atmosphereSky(vec3 direction, int preset) {
     float up = clamp(direction.y, 0.0, 1.0);
     vec3 sun = SKY_SUN[preset];
@@ -61,23 +66,50 @@ const FRAGMENT = /* glsl */ `
 {
     #ifdef FOG_EXP2
         int preset = 1;
-        float extinction = fogDensity;
+        float ceiling = -1.0;
+        float haze = 0.0;
+        float clearExtinction = fogDensity;
     #else
-        int preset = int(fogNear + 0.5);
-        float extinction = fogFar;
+        int packed = int(fogNear + 0.5);
+        int preset = packed - (packed / 4) * 4;
+        float ceiling = float(packed / 4) - 1.0;
+        float haze = fogFar;
+        const float CLEAR[4] = float[4](${EXTINCTION.dawn.toFixed(8)}, ${EXTINCTION.noon.toFixed(8)}, ${EXTINCTION.dusk.toFixed(8)}, ${EXTINCTION.night.toFixed(8)});
+        float clearExtinction = CLEAR[preset];
     #endif
     float range = length(vFogOffset);
     vec3 direction = vFogOffset / max(range, 1e-3);
-    // Haze thins exponentially with height; average it along the ray.
+    // Clear air thins exponentially with height; average it along the ray.
     float eye = max(cameraPosition.y, 0.0) / 2200.0;
     float target = max(cameraPosition.y + vFogOffset.y, 0.0) / 2200.0;
     float difference = target - eye;
     float density = abs(difference) < 0.01 ? exp(-eye) : (exp(-eye) - exp(-target)) / difference;
-    float amount = 1.0 - exp(-extinction * density * range);
+    float depth = clearExtinction * density * range;
+    vec3 parts = vec3(0.0);
+    if (haze > 0.0) {
+        parts = weatherDepth(cameraPosition.y, cameraPosition.y + vFogOffset.y, range, haze, ceiling);
+        depth = max(depth, parts.x + parts.y + parts.z);
+    }
+    float amount = 1.0 - exp(-depth);
     amount = max(amount, smoothstep(36000.0, 57000.0, range));
-    vec3 horizon = atmosphereSky(vec3(direction.x, max(direction.y, 0.0), direction.z), preset);
-    vec3 haze = mix(SKY_HAZE[preset], horizon, smoothstep(0.15, 0.85, amount));
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, haze, amount);
+    #ifdef FOG_LIGHT
+    if (haze > 0.0) {
+        // Lamps carry further than the ground: half the optical depth.
+        gl_FragColor.a *= 1.0 - smoothstep(1.0, 3.5, depth * 0.5);
+    } else
+    #endif
+    {
+        vec3 horizon = atmosphereSky(vec3(direction.x, max(direction.y, 0.0), direction.z), preset);
+        vec3 tone = mix(SKY_HAZE[preset], horizon, smoothstep(0.15, 0.85, amount));
+        float total = parts.x + parts.y + parts.z;
+        if (total > 0.0) {
+            vec3 veil = veilColour(preset, cameraPosition.y, ceiling)
+                * cloudTops(direction, cameraPosition, ceiling);
+            float gloom = ceiling < 0.0 ? haziness(haze) : 1.0;
+            tone = (mix(tone, veil, gloom) * parts.x + veil * parts.y + tone * parts.z) / total;
+        }
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, tone, amount);
+    }
 }
 #endif
 `;
@@ -91,11 +123,14 @@ export function installAtmosphereFog(): void {
 }
 
 export function createAtmosphereFog(): Fog {
-    return new Fog(SKY_PRESETS.noon.horizon, 1, EXTINCTION.noon);
+    const fog = new Fog(SKY_PRESETS.noon.horizon);
+    setAtmosphereFog(fog, "noon", CLEAR_SKY);
+    return fog;
 }
 
-export function setAtmosphereFog(fog: Fog, timeOfDay: TimeOfDay): void {
+export function setAtmosphereFog(fog: Fog, timeOfDay: TimeOfDay, sky: SkyConditions): void {
     fog.color.setHex(SKY_PRESETS[timeOfDay].horizon);
-    fog.near = TIMES_OF_DAY.indexOf(timeOfDay);
-    fog.far = EXTINCTION[timeOfDay];
+    const { near, far } = encodeFog(TIMES_OF_DAY.indexOf(timeOfDay), sky);
+    fog.near = near;
+    fog.far = far;
 }

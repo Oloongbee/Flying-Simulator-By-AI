@@ -13,7 +13,9 @@ export type ScenarioId =
     | "transfer"
     | "crosswind"
     | "nightLanding"
-    | "autoland";
+    | "autoland"
+    | "engineFailure"
+    | "lowVisibility";
 
 export interface ScenarioDefinition {
     id: ScenarioId;
@@ -88,7 +90,18 @@ export function scenariosFor(aircraft: AircraftId): ScenarioDefinition[] {
     return list;
 }
 
+/** Failure and bad weather training, offered for every aircraft. */
+export const EMERGENCIES: ScenarioDefinition[] = [
+    define("engineFailure", "起飞时发动机停车", "中断还是继续，停车那一刻决定。", "pattern"),
+    define("lowVisibility", "雨雾低能见度进近", "200 英尺看不见跑道就复飞。", "approach"),
+];
+
+/** Everything on the main menu: the routine flights and then the emergencies. */
+export function menuScenarios(aircraft: AircraftId): ScenarioDefinition[] {
+    return [...scenariosFor(aircraft), ...EMERGENCIES];
+}
+
 export function findScenario(id: string, aircraft: AircraftId = "c172"): ScenarioDefinition {
-    const list = scenariosFor(aircraft);
+    const list = menuScenarios(aircraft);
     return list.find((scenario) => scenario.id === id) ?? list[0];
 }

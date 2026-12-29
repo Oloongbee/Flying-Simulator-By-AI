@@ -4,7 +4,7 @@ export const GAME_KEYS = new Set([
     "KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE", "KeyF", "KeyR", "KeyT", "KeyG", "KeyB",
     "KeyI", "KeyK", "KeyL", "KeyC", "KeyV", "KeyM", "KeyN", "KeyH", "KeyP", "Space", "Escape",
     "Backspace", "Comma", "Period", "ArrowUp", "ArrowDown", "PageUp", "PageDown",
-    "Digit1", "Digit2", "Digit3", "Digit4", "KeyJ", "KeyU", "KeyY", "KeyZ", "KeyX",
+    "Digit1", "Digit2", "Digit3", "Digit4", "KeyJ", "KeyU", "KeyY", "KeyZ", "KeyX", "KeyO",
     "BracketLeft", "BracketRight", "Minus", "Equal", "Semicolon", "Quote",
 ]); // prettier-ignore
 

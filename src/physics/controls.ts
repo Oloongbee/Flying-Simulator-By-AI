@@ -29,6 +29,7 @@ export function createDefaultControls(): ControlInputs {
         speedBrake: 0,
         spoilersArmed: false,
         reverseThrust: 0,
+        rudderTrim: 0,
     };
 }
 

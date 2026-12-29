@@ -26,6 +26,7 @@ h2 { font-size: 20px; margin-bottom: 12px; letter-spacing: .06em; }
 h3 { font-size: 12px; color: var(--amber); font-weight: 600; margin: 14px 0 6px;
     border-bottom: 1px solid var(--line); padding-bottom: 3px; letter-spacing: .14em; }
 .subtitle { color: var(--dim); }
+.main h3 { margin-top: 9px; }
 .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .cards.aircraft .card { display: flex; flex-direction: column; gap: 2px; padding: 6px 9px; }
 .card.selected { border-color: var(--amber); border-left-color: var(--amber); background: #221b0e; }
@@ -88,7 +89,7 @@ td.value { text-align: right; color: var(--amber); font-size: 16px; white-space:
 .map canvas { border: 1px solid var(--line); background: var(--panel); }
 @media (max-width: 1100px) { .gauge { min-width: 58px; padding: 3px 7px; } .main .sheet { width: 600px; }
     .screen { padding: 12px; } }
-@media (max-height: 760px) { .main .sheet { padding: 8px 16px; } .main h1 { font-size: 20px; }
+@media (max-height: 860px) { .main .sheet { padding: 8px 16px; } .main h1 { font-size: 20px; }
     .main h3 { margin: 7px 0 4px; } .main .card { padding: 4px 8px; line-height: 1.35; }
     .main .card strong { font-size: 14px; } .main .card span { font-size: 11px; }
     .main .row { margin-top: 7px; } .main .button { padding: 4px 12px; } }

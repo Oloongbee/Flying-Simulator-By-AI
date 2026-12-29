@@ -62,6 +62,22 @@ export class Plant {
         return this;
     }
 
+    /** Rudder that balances the yawing moment of the engine thrusts; positive is right. */
+    asymmetricRudder(aircraft: AircraftState): number {
+        const scale = this.spec.typicalMass / this.data.inertiaMass;
+        let moment = 0;
+        aircraft.engines.forEach((engine, index) => {
+            moment += (this.data.enginePositions[index]?.[0] ?? 0) * engine.thrust;
+        });
+        return clamp(moment / (this.data.inertiaYaw * scale) / this.yaw, -1, 1);
+    }
+
+    /** Moves a rudder trim towards that balance with a lag of `seconds`. */
+    followAsymmetry(trim: number, aircraft: AircraftState, seconds: number, delta: number): number {
+        const wanted = this.asymmetricRudder(aircraft);
+        return trim + (wanted - trim) * Math.min(1, delta / seconds);
+    }
+
     /** Angle of attack of the stall in degrees at the present flap angle. */
     stallAlpha(flapAngle: number): number {
         const list = this.data.aero.detents;
