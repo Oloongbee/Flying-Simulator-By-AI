@@ -40,7 +40,7 @@ export class Menus {
             "loading",
             "screen dim",
             "sheet narrow",
-            element("h1", "", "天鹰模拟飞行"),
+            element("h1", "", "云程模拟飞行"),
             progress,
             this.progressLabel
         );
@@ -104,7 +104,7 @@ export class Menus {
             "main",
             "screen main",
             "sheet",
-            element("h1", "", "天鹰模拟飞行"),
+            element("h1", "", "云程模拟飞行"),
             element("h3", "", "选择飞机"),
             aircraftCards(settings.aircraft, (id) => {
                 settings.aircraft = id;

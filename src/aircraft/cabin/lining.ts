@@ -76,7 +76,8 @@ function addWalls(batch: StaticBatch, materials: CabinMaterials, shape: DeckShap
     for (const cell of cellsBetween(edges, front, aft, windows.pitch + 0.01)) {
         const centre = (cell[0] + cell[1]) / 2;
         const glazed = stations.some((z) => Math.abs(z - centre) < 0.02);
-        const top = shape.ceiling(centre) + 0.02;
+        // Reaches above the ceiling, or sunlight bleeds through where the two meet.
+        const top = shape.ceiling(centre) + 0.1;
         const levels = [floor, floor + 0.37, ...band, floor + 1.42, floor + 1.75];
         levels.push(...pieces([floor + 1.75, top], 0.3).map(([, high]) => high));
         for (const side of [-1, 1]) {
@@ -163,8 +164,8 @@ function addEndWalls(batch: StaticBatch, materials: CabinMaterials, shape: DeckS
     ];
     for (const { wanted, z } of ends) {
         if (!wanted) continue;
-        for (const [low, high] of pieces([plan.floor, shape.ceiling(z)], 0.5)) {
-            const [a, b] = [shape.wall(z, low) + 0.03, shape.wall(z, high) + 0.03];
+        for (const [low, high] of pieces([plan.floor, shape.ceiling(z)], 0.15)) {
+            const [a, b] = [shape.wall(z, low) + 0.05, shape.wall(z, high) + 0.05];
             const quad = panelQuad([-a, low, z], [a, low, z], [b, high, z], [-b, high, z]);
             batch.add(quad, materials.wall);
         }

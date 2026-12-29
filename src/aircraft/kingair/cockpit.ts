@@ -1,12 +1,13 @@
 /** King Air 350 flight deck with Pro Line 21 style screens, in the body frame. */
-import { Group, MeshStandardMaterial } from "three";
+import { Group, MeshStandardMaterial, Vector3 } from "three";
 import { AIRCRAFT_SPECS } from "../../core/aircraft-specs.ts";
 import type { Cockpit } from "../../core/types.ts";
 import type { CockpitOptions } from "../cockpit-options.ts";
 import { StaticBatch } from "../cockpit/geometry.ts";
 import { createMaterials } from "../cockpit/materials.ts";
+import { lightThroughWindows } from "../cockpit/window-light.ts";
 import { buildControls } from "./controls.ts";
-import type { Deck } from "./deck-context.ts";
+import { PANEL_Z, type Deck } from "./deck-context.ts";
 import { buildLighting } from "./lighting.ts";
 import { buildPanel } from "./panel.ts";
 import { buildShell } from "./shell.ts";
@@ -28,11 +29,19 @@ export function createCockpit(options: CockpitOptions): Cockpit {
         backlit: [],
         latest: null,
     };
-    buildShell(deck);
+    const panes = buildShell(deck);
     buildPanel(deck, options);
     buildControls(deck);
     buildLighting(deck);
     deck.batch.build(group);
+    lightThroughWindows(group, {
+        panes,
+        origin: new Vector3(),
+        lip: { y: 0.36, z: PANEL_Z },
+        floor: -0.6,
+        gain: 2.2,
+        fill: 0.55,
+    });
 
     return {
         group,

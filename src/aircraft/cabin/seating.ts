@@ -179,6 +179,7 @@ function painter(materials: CabinMaterials, plan: DeckPlan, box: Shaper) {
                 const pick = palette[Math.floor(chance(seat, salt) * palette.length)];
                 mesh.setColorAt(i, colour.set(pick));
             });
+            mesh.castShadow = true;
             group.add(mesh);
         }
         return group;

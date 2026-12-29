@@ -9,6 +9,7 @@ import { createOverhead } from "../flightdeck/overhead";
 import { createPedals } from "../flightdeck/pedals";
 import { createSeats } from "../flightdeck/seats";
 import { createShell, ShellSpec } from "../flightdeck/shell";
+import { lightDeck } from "../flightdeck/window-light";
 import { createCabin } from "../cabin";
 import { A320_CABIN } from "./cabin-plan";
 import { createGlareshieldPanel } from "./cockpit-glareshield";
@@ -83,6 +84,7 @@ export function createCockpit(options: CockpitOptions): Cockpit {
     const group = new Group();
     group.name = "cockpit";
     deck.group.position.set(0, eye.y, eye.z);
+    lightDeck(deck, SHELL);
     const { group: interior, cabin } = createCabin(deck, lights, deck.group.position, A320_CABIN);
     group.add(deck.group, interior);
     return {

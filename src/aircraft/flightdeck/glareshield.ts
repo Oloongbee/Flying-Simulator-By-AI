@@ -6,7 +6,7 @@ import type { Surface } from "./surface";
 
 export const LIP_HEIGHT = -0.2;
 export const FACE_BOTTOM = -0.29;
-const FACE_STATION = -0.7;
+export const FACE_STATION = -0.7;
 export const PANEL_HALF_WIDTH = 0.84;
 
 export function createGlareshield(deck: Deck, sill: Triple[], panelBottom: number): Surface {

@@ -7,7 +7,7 @@ const SHADOW_HALF = 1.9;
 
 export interface DeckLighting {
     /** Moves the shadowed box (deck frame) into the cabin and back to the pilots with null. */
-    coverCabin(center: Vector3 | null, half: number, shadows: boolean): void;
+    coverCabin(center: Vector3 | null, half: number): void;
 }
 
 export function createDeckLighting(deck: Deck): DeckLighting {
@@ -17,8 +17,6 @@ export function createDeckLighting(deck: Deck): DeckLighting {
     const camera = sun.shadow.camera;
     const center = new Vector3();
     let distance = 0;
-    /** Without shadows the sun would shine through the cabin walls. */
-    let leak = 1;
     const aim = (target: Vector3, half: number) => {
         center.copy(target);
         distance = half * 1.84;
@@ -28,7 +26,7 @@ export function createDeckLighting(deck: Deck): DeckLighting {
         camera.far = distance * 2;
         camera.updateProjectionMatrix();
         sun.target.position.copy(center);
-        sun.shadow.normalBias = half > SHADOW_HALF ? 0.03 : 0.012;
+        sun.shadow.normalBias = half > SHADOW_HALF ? 0.016 : 0.012;
     };
     sun.shadow.bias = -0.0003;
     aim(SHADOW_CENTER, SHADOW_HALF);
@@ -49,7 +47,7 @@ export function createDeckLighting(deck: Deck): DeckLighting {
             .multiplyScalar(distance)
             .add(center);
         sun.color.set(lighting.sunColor);
-        sun.intensity = lighting.sunIntensity * leak;
+        sun.intensity = lighting.sunIntensity;
         // Tilted towards the windows so that panels facing the pilot are not left dull.
         sky.position.set(0, 1, 0.35).applyQuaternion(toBody);
         sky.color.set(lighting.skyColor).lerp(sun.color, 0.5);
@@ -60,9 +58,8 @@ export function createDeckLighting(deck: Deck): DeckLighting {
         deck.atlas.material.emissiveIntensity = night * 0.85;
     });
     return {
-        coverCabin(target, half, shadows) {
+        coverCabin(target, half) {
             aim(target ?? SHADOW_CENTER, target ? half : SHADOW_HALF);
-            leak = target && !shadows ? 0.12 : 1;
         },
     };
 }

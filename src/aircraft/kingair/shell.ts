@@ -1,13 +1,15 @@
 // Flight deck structure: floor, walls, windshield frame, roof, glareshield, seats.
 import { DoubleSide, Mesh, type Material, type MeshStandardMaterial } from "three";
 import { box, cylinder, tube, type Triple } from "../cockpit/geometry.ts";
+import type { Pane } from "../cockpit/window-light.ts";
 import { PANEL_Z, quad, type Deck } from "./deck-context.ts";
 
 const FLOOR = -0.6;
 const SILL = 0.38;
 const REAR = -2.45;
 
-export function buildShell(deck: Deck): void {
+/** Returns the corners of the window panes. */
+export function buildShell(deck: Deck): Pane[] {
     const { batch, materials } = deck;
     const sided = <T extends Material>(source: T): T => {
         const copy = source.clone() as T;
@@ -39,7 +41,7 @@ export function buildShell(deck: Deck): void {
         [-0.66, 0.33, -4.24]
     );
 
-    const glass: [Triple, Triple, Triple, Triple][] = [];
+    const glass: Pane[] = [];
     for (const side of [-1, 1]) {
         const at = (x: number, y: number, z: number): Triple => [side * x, y, z];
         // Side wall below the window sill, narrowing towards the nose.
@@ -197,7 +199,7 @@ export function buildShell(deck: Deck): void {
     for (const material of lifted) material.emissive.copy(material.color);
     deck.updaters.push(({ lighting }) => {
         for (const material of lifted) {
-            material.emissiveIntensity = 0.2 * (1 - lighting.nightFactor);
+            material.emissiveIntensity = 0.06 * (1 - lighting.nightFactor);
         }
     });
 
@@ -207,6 +209,7 @@ export function buildShell(deck: Deck): void {
         mesh.renderOrder = 5;
         deck.group.add(mesh);
     }
+    return glass;
 }
 
 function buildSeat(deck: Deck, x: number): void {

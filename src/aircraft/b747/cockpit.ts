@@ -11,6 +11,7 @@ import { createOverhead } from "../flightdeck/overhead";
 import { createPedals, createTillers } from "../flightdeck/pedals";
 import { createSeats } from "../flightdeck/seats";
 import { createShell, ShellSpec } from "../flightdeck/shell";
+import { lightDeck } from "../flightdeck/window-light";
 import { createGlareshieldPanel } from "./cockpit-glareshield";
 import { B747_CABIN } from "./cabin-plan";
 import { createMainPanel } from "./cockpit-main";
@@ -98,6 +99,7 @@ export function createCockpit(options: CockpitOptions): Cockpit {
     const group = new Group();
     group.name = "cockpit";
     deck.group.position.set(0, eye.y, eye.z);
+    lightDeck(deck, SHELL);
     const { group: interior, cabin } = createCabin(deck, lights, deck.group.position, B747_CABIN);
     group.add(deck.group, interior);
     return {

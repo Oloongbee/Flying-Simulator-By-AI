@@ -7,6 +7,7 @@ import type { DeckLighting } from "../flightdeck/lighting";
 import { DOORWAY } from "../flightdeck/shell";
 import { addBins } from "./bins";
 import { addLining } from "./lining";
+import { createCabinLight, type CabinLight } from "./light";
 import { createCabinMaterials } from "./materials";
 import { addMonuments } from "./monuments";
 import { DeckShape, placeName, seatPlaces, type CabinPlan } from "./plan";
@@ -20,6 +21,8 @@ const DOOR_REACH = 1.1;
 const SIGNS_OFF = 3048;
 /** Within this distance of a stairwell the other deck can be seen. */
 const STAIR_VIEW = 9;
+/** Half length of the stretch around the walker that gets sunlight and shadows. */
+const SUN_REACH = 7;
 
 /** The door hangs on the left edge and swings aft into the corridor. Body frame. */
 function createDoor(deck: Deck, { cockpit }: CabinPlan): Group {
@@ -42,16 +45,19 @@ interface Interior {
     group: Group;
     decks: { floor: number; group: Group; seating: Seating }[];
     materials: ReturnType<typeof createCabinMaterials>;
+    light: CabinLight;
 }
 
 function buildInterior(deck: Deck, plan: CabinPlan): Interior {
-    const materials = createCabinMaterials(deck.materials, plan.colours);
+    const shapes = plan.decks.map((each) => new DeckShape(each, plan.fuselage, plan.stairs));
+    const light = createCabinLight(plan, shapes);
+    const materials = createCabinMaterials(deck.materials, plan.colours, light);
     const group = new Group();
     const stairs = new StaticBatch();
     addStairs(stairs, materials, plan);
     stairs.build(group);
-    const decks = plan.decks.map((deckPlan) => {
-        const shape = new DeckShape(deckPlan, plan.fuselage, plan.stairs);
+    const decks = shapes.map((shape) => {
+        const deckPlan = shape.plan;
         const deckGroup = new Group();
         const batch = new StaticBatch();
         addLining(batch, materials, shape);
@@ -63,7 +69,7 @@ function buildInterior(deck: Deck, plan: CabinPlan): Interior {
         group.add(deckGroup);
         return { floor: deckPlan.floor, group: deckGroup, seating };
     });
-    return { group, decks, materials };
+    return { group, decks, materials, light };
 }
 
 /** Everything is in the body frame; `deckOrigin` is where the flight deck's own frame sits. */
@@ -105,10 +111,9 @@ export function createCabin(
         door.rotation.y = -DOOR_OPEN * swing * swing * (3 - 2 * swing);
         if (!walker || !interior) return;
         showDecks(walker);
-        const { materials } = interior;
-        const glow = 0.1 + 0.16 * lighting.nightFactor;
-        for (const material of materials.lit) material.emissiveIntensity = glow;
-        materials.people.emissiveIntensity = 0.3 * lighting.nightFactor;
+        followSun(walker);
+        const { materials, light } = interior;
+        materials.lamp.color.copy(light.update(lighting, state.orientation));
         const signs = state.onGround || state.altitude < SIGNS_OFF;
         materials.belts.color.setScalar(signs ? 1 : 0.1);
     });
@@ -116,11 +121,20 @@ export function createCabin(
     const aft = Math.max(...plan.decks.map((deckPlan) => deckPlan.aft));
     const floors = plan.decks.map(({ floor }) => floor);
     const height = (Math.min(...floors) + Math.max(...floors)) / 2 + 0.9;
-    const shaded = new Vector3(0, height, (doorAt.z + aft) / 2).sub(deckOrigin);
+    const shaded = new Vector3();
+    /** The sunlit stretch moves with the walker, in steps so that its edges stay still. */
+    const followSun = ({ z }: FloorPoint) => {
+        const station = Math.max(doorAt.z, Math.min(aft, Math.round(z / 2) * 2));
+        interior!.light.sunAt(station, sunny ? SUN_REACH - 2 : 0);
+        if (shaded.z === station - deckOrigin.z) return;
+        shaded.set(0, height, station).sub(deckOrigin);
+        lights.coverCabin(shaded, SUN_REACH);
+    };
     const seats = plan.decks.flatMap((deckPlan) =>
         deckPlan.sections.flatMap((section) => seatPlaces(deckPlan, section))
     );
     let shown = false;
+    let sunny = true;
     const cabin: Cabin = {
         areas: plan.areas,
         seat: plan.seat,
@@ -128,6 +142,7 @@ export function createCabin(
         placeName: (point) => placeName(plan, point),
         setWalker(point, shadows) {
             walker = point;
+            sunny = shadows;
             if (shown === !!point) return;
             shown = !!point;
             if (shown && !interior) {
@@ -136,7 +151,8 @@ export function createCabin(
             }
             if (interior) interior.group.visible = shown;
             if (!shown) swing = 0;
-            lights.coverCabin(shown ? shaded : null, (aft - doorAt.z) / 2 + 1.2, shadows);
+            shaded.z = NaN;
+            if (!shown) lights.coverCabin(null, 0);
         },
     };
     return { group, cabin };
