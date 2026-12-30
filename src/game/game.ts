@@ -123,6 +123,11 @@ export class Game {
             zoom: (steps) => this.rig.wheel(steps),
             tooltip: (text, x, y) => this.hud.setTooltip(text, x, y),
         });
+        this.hud.onHints = () => {
+            this.settings.hints = !this.settings.hints;
+            this.hud.setHints(this.settings.hints);
+            saveSettings(this.settings);
+        };
         this.keyboard.onPress = (code) => pressKey(this, code);
         this.gamepad.onCommand = (command) => pressPad(this, command);
         window.addEventListener("resize", () => this.resize());
@@ -138,6 +143,7 @@ export class Game {
     private applySettings(): void {
         saveSettings(this.settings);
         this.audio.setVolume(this.settings.volume);
+        this.hud.setHints(this.settings.hints);
         this.guidanceWanted();
         this.pointer.sensitivity = this.settings.mouseSensitivity;
         this.pointer.invertPitch = this.settings.invertPitch;
@@ -244,7 +250,7 @@ export class Game {
             : isLight(this.session.spec)
               ? ""
               : "　J 起落架　Z 自动驾驶";
-        this.hud.showHint(`P 暂停和操作说明　C 切换视角　N 地图和目的地　H 平视信息${extra}`, 10);
+        this.hud.showKeys(`P 暂停和操作说明　C 切换视角　N 地图和目的地　H 平视信息${extra}`);
         this.setPaused(false);
         // Drop focus from the menu button so Space brakes instead of clicking it.
         (document.activeElement as HTMLElement | null)?.blur();

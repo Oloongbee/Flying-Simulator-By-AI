@@ -81,6 +81,9 @@ td.value { text-align: right; color: var(--amber); font-size: 16px; white-space:
 .pedal { position: relative; height: 8px; margin-top: 5px; background: rgba(12, 14, 15, .7);
     border: 1px solid var(--line); }
 .pedal .dot { top: 3px; }
+.button.hints { position: fixed; right: 14px; bottom: 134px; width: 92px; padding: 3px 0;
+    pointer-events: auto; background: rgba(12, 14, 15, .7); color: var(--dim); font-size: 12px; }
+.button.hints:hover { color: var(--text); }
 .tooltip { position: fixed; background: var(--ink); border: 1px solid var(--amber); padding: 3px 9px;
     border-radius: 3px; white-space: nowrap; font-size: 13px; }
 .subtitles { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);

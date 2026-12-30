@@ -20,6 +20,8 @@ export interface Settings {
     invertPitch: boolean;
     quality: Quality;
     guidanceFrames: boolean;
+    /** What to do next, and which keys to press. */
+    hints: boolean;
     /** Other aircraft at the airports, and the tower. */
     traffic: boolean;
 }
@@ -39,6 +41,7 @@ export function defaultSettings(): Settings {
         invertPitch: false,
         quality: "high",
         guidanceFrames: true,
+        hints: true,
         traffic: true,
     };
 }

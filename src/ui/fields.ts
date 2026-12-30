@@ -168,6 +168,10 @@ export function settingsFields(settings: Settings, changed: () => void): HTMLEle
             settings.invertPitch = value;
             changed();
         }),
+        checkbox("操作提示", settings.hints, (value) => {
+            settings.hints = value;
+            changed();
+        }),
         checkbox("语音播报", settings.voiceCallouts, (value) => {
             settings.voiceCallouts = value;
             changed();

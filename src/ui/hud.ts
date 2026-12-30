@@ -33,6 +33,9 @@ type FieldId = (typeof FIELDS)[number][0];
 
 export class Hud {
     visible = true;
+    /** Pressed the button that turns the hints on or off. */
+    onHints: () => void = () => {};
+    private hints = true;
     readonly root = element("div");
     private readonly values = new Map<FieldId, HTMLElement>();
     private readonly optional: HTMLElement[] = [];
@@ -48,6 +51,7 @@ export class Hud {
     private readonly speaker = element("b");
     private readonly speech = element("span");
     private readonly subtitles = element("div", "subtitles", this.speaker, this.speech);
+    private readonly hintsButton = element("button", "button hints");
     private hintTimer = 0;
     private highestLoad = 1;
     private spec: AircraftSpec = AIRCRAFT_SPECS.c172;
@@ -86,11 +90,18 @@ export class Hud {
             this.strip,
             this.coachBox,
             this.stick,
+            this.hintsButton,
             this.tooltip,
             this.hint,
             this.subtitles
         );
         this.root.hidden = true;
+        this.hintsButton.type = "button";
+        this.hintsButton.addEventListener("click", () => {
+            // Otherwise the space bar would press it again instead of braking.
+            this.hintsButton.blur();
+            this.onHints();
+        });
         this.setAircraft(this.spec);
     }
 
@@ -133,15 +144,30 @@ export class Hud {
     toggle(): void {
         this.visible = !this.visible;
         this.strip.hidden = this.stick.hidden = this.message.hidden = !this.visible;
+        this.hintsButton.hidden = !this.visible;
+    }
+
+    /** Warnings, the autopilot line and subtitles stay either way. */
+    setHints(wanted: boolean): void {
+        if (this.hints && !wanted) this.hint.hidden = true;
+        this.hints = wanted;
+        this.message.hidden = !this.visible || !wanted || !this.message.textContent;
+        setText(this.hintsButton, wanted ? "关闭提示" : "打开提示");
     }
 
     setCoach(message: string, warning: string): void {
         setText(this.message, message);
-        this.message.hidden = !this.visible || !message;
+        this.message.hidden = !this.visible || !this.hints || !message;
         setText(this.warning, warning);
         this.warning.hidden = !warning;
     }
 
+    /** The keys worth knowing at the start of a flight. */
+    showKeys(text: string): void {
+        if (this.hints) this.showHint(text, 10);
+    }
+
+    /** Answers something the player did, so it appears with the hints turned off, too. */
     showHint(text: string, seconds = 6): void {
         setText(this.hint, text);
         this.hint.hidden = false;
