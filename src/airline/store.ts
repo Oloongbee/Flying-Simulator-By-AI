@@ -2,8 +2,9 @@
 import { randomSeed } from "../game/random";
 import { newCompany, parseCompany, type Company } from "./company";
 
+/** From an earlier name of the game; another key would lose the companies already saved. */
 const STORAGE_KEY = "yuncheng-airline";
-const FILE_NAME = "云程经营存档.json";
+const FILE_NAME = "传奇机长经营存档.json";
 
 export function loadCompany(): Company {
     try {

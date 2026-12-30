@@ -1,10 +1,10 @@
-# 云程模拟飞行
+# 传奇机长
 
 在本机浏览器里运行的 3D 模拟飞行游戏：起飞、巡航、进近、降落，带可以用鼠标操作的驾驶舱。不联网，不用安装。
 
 ## 运行
 
-双击 `releases/云程模拟飞行.html`，用 Chrome、Edge 或 Safari 打开即可，建议用独立显卡或苹果芯片的电脑。
+双击 `releases/传奇机长.html`，用 Chrome、Edge 或 Safari 打开即可，建议用独立显卡或苹果芯片的电脑。
 
 改代码时（需要 Node.js 24）：
 
@@ -18,8 +18,8 @@ npm run dev
 ## 用 Docker 运行
 
 ```bash
-docker build -t yuncheng-flight-sim:local .
-docker run -d --name yuncheng-flight-sim -p 127.0.0.1:8091:8080 yuncheng-flight-sim:local
+docker build -t legend-captain:local .
+docker run -d --name legend-captain -p 127.0.0.1:8091:8080 legend-captain:local
 ```
 
 然后打开 http://localhost:8091 。设置跟着网址走，换了端口要重新调。

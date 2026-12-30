@@ -49,7 +49,7 @@ export class Menus {
             "loading",
             "screen dim",
             "sheet narrow",
-            element("h1", "", "云程模拟飞行"),
+            element("h1", "", "传奇机长"),
             progress,
             this.progressLabel
         );
@@ -101,7 +101,7 @@ export class Menus {
             "main",
             "screen main",
             "sheet",
-            element("h1", "", "云程模拟飞行"),
+            element("h1", "", "传奇机长"),
             element(
                 "div",
                 "row",
