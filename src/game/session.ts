@@ -31,7 +31,7 @@ import { routeCoaching } from "../route/route-text";
 import { RouteFlight } from "../route/route-flight";
 import { createNavigationState, updateNavigation } from "./navigation";
 import type { Report } from "./reports";
-import { FEET_PER_METRE, type RunwayTarget } from "./runway";
+import { FEET_PER_METRE, lineUpDistance, pointOnRunway, type RunwayTarget } from "./runway";
 import type { ScenarioSetup } from "./scenarios";
 import { LandingTracker } from "./scoring";
 import { startControls } from "./start-controls";
@@ -158,6 +158,7 @@ export class Session {
             targetChanged: (target) => this.changeTarget(target),
             notice: (text) => events.onNotice?.(text),
             arrived: () => this.arrive(),
+            turnAround: (departure) => this.turnAround(departure),
         });
         this.tracker = new LandingTracker(spec);
         this.incident = new Incident(spec, setup);
@@ -194,6 +195,26 @@ export class Session {
         this.setup.departure = this.setup.target;
         this.coachInput.departed = false;
         this.coach.reset("transfer", false);
+    }
+
+    /** Tows the parked aircraft to the other end of the runway. */
+    private turnAround(departure: RunwayTarget): void {
+        const { state, spec, pilot } = this;
+        const { time, fuelLeft, fuelRight } = state;
+        const { airport, end } = departure;
+        this.model.resetOnGround({
+            position: pointOnRunway(end, lineUpDistance(spec), 0, 0),
+            heading: end.heading,
+            engineRunning: state.engines.some((engine) => engine.running),
+        });
+        Object.assign(state, { time, fuelLeft, fuelRight, flapAngle: spec.flaps.takeoff });
+        pilot.controls.flapLever = spec.flaps.takeoff;
+        pilot.controls.throttle = 0;
+        pilot.controls.parkingBrake = true;
+        this.setup.departure = departure;
+        const direction = end.heading > 90 && end.heading < 270 ? "南" : "北";
+        const text = `${airport.name}只能朝${direction}起飞，飞机已经掉头，停在 ${end.designator} 跑道头`;
+        this.events.onNotice?.(text);
     }
 
     applyAction(action: CockpitAction): void {

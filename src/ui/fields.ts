@@ -28,6 +28,22 @@ export function select(
     return element("label", "field", element("span", "", label), input);
 }
 
+export function difficultyField(settings: Settings, changed: () => void): HTMLElement {
+    return select(
+        "难度",
+        [
+            ["beginner", "新手：自动协调、松杆保持姿态"],
+            ["standard", "标准：自动协调方向舵"],
+            ["realistic", "真实：没有任何辅助"],
+        ],
+        settings.difficulty,
+        (value) => {
+            settings.difficulty = value as Settings["difficulty"];
+            changed();
+        }
+    );
+}
+
 interface SliderSpec {
     label: string;
     min: number;

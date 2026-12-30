@@ -1,16 +1,20 @@
 /** Menu screens: loading, main menu, pause, settings, controls and result cards. */
 import type { TimeOfDay } from "../core/types";
+import { cancellationCost } from "../airline/settlement";
+import { airportById, type Job } from "../airline/jobs";
+import { moneyText } from "../airline/prices";
 import type { Report } from "../game/reports";
 import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
 import { menuScenarios, type ScenarioId } from "../game/scenarios";
 import { aircraftCards } from "./aircraft-cards";
 import type { Settings } from "../game/settings";
 import { controlsTable } from "./controls-page";
-import { button, element } from "./dom";
-import { select, settingsFields, weatherFields } from "./fields";
+import { button, confirmButton, element } from "./dom";
+import { difficultyField, select, settingsFields, weatherFields } from "./fields";
 
 export interface MenuActions {
     start(id: ScenarioId): void;
+    openAirline(): void;
     aircraftChanged(): void;
     resume(): void;
     restart(): void;
@@ -18,12 +22,17 @@ export interface MenuActions {
     settingsChanged(): void;
 }
 
-type ScreenName = "none" | "loading" | "main" | "pause" | "settings" | "controls" | "result";
+type ScreenName =
+    "none" | "loading" | "main" | "office" | "pause" | "settings" | "controls" | "result";
+type ReturnScreen = "main" | "office" | "pause";
 
 export class Menus {
     readonly root = element("div");
     current: ScreenName = "none";
-    private returnTo: "main" | "pause" = "main";
+    /** The job being flown for the company. */
+    duty: Job | null = null;
+    private returnTo: ReturnScreen = "main";
+    private reopenOffice = () => {};
     private readonly progressBar = element("div");
     private readonly progressLabel = element("p", "subtitle", "准备中");
 
@@ -73,19 +82,7 @@ export class Menus {
             );
             cards.append(card);
         }
-        const difficulty = select(
-            "难度",
-            [
-                ["beginner", "新手：自动协调、松杆保持姿态"],
-                ["standard", "标准：自动协调方向舵"],
-                ["realistic", "真实：没有任何辅助"],
-            ],
-            settings.difficulty,
-            (value) => {
-                settings.difficulty = value as Settings["difficulty"];
-                changed();
-            }
-        );
+        const difficulty = difficultyField(settings, changed);
         const time = select(
             "时间",
             [
@@ -105,6 +102,11 @@ export class Menus {
             "screen main",
             "sheet",
             element("h1", "", "云程模拟飞行"),
+            element(
+                "div",
+                "row",
+                button("经营模式：接单赚钱，买飞机，开机场", () => this.actions.openAirline())
+            ),
             element("h3", "", "选择飞机"),
             aircraftCards(settings.aircraft, (id) => {
                 settings.aircraft = id;
@@ -126,7 +128,45 @@ export class Menus {
         );
     }
 
+    /** `reopen` draws the page again after the controls have been looked up. */
+    showOffice(reopen: () => void, ...content: HTMLElement[]): void {
+        this.reopenOffice = reopen;
+        this.show("office", "screen main", "sheet", ...content);
+    }
+
+    showBill(...content: HTMLElement[]): void {
+        this.show("result", "screen dim", "sheet narrow", ...content);
+    }
+
+    settingsChanged(): void {
+        this.actions.settingsChanged();
+    }
+
+    /** A flight for the company is not repeated; it can only be given up. */
+    private showDutyPause(job: Job): void {
+        const cost = cancellationCost(job);
+        const question = cost ? `确定放弃，赔 ${moneyText(cost)}？` : "确定放弃？";
+        this.show(
+            "pause",
+            "screen dim",
+            "sheet narrow",
+            element("h2", "", `已暂停　去${airportById(job.to).name}`),
+            element(
+                "div",
+                "row",
+                button("继续飞行", () => this.actions.resume(), "button primary"),
+                button("操作说明", () => this.showControls("pause")),
+                button("设置", () => this.showSettings("pause")),
+                confirmButton("放弃这一班", question, () => this.actions.quit())
+            )
+        );
+    }
+
     showPause(): void {
+        if (this.duty) {
+            this.showDutyPause(this.duty);
+            return;
+        }
         this.show(
             "pause",
             "screen dim",
@@ -144,7 +184,7 @@ export class Menus {
         );
     }
 
-    showControls(returnTo: "main" | "pause"): void {
+    showControls(returnTo: ReturnScreen): void {
         this.returnTo = returnTo;
         this.show(
             "controls",
@@ -160,7 +200,7 @@ export class Menus {
         );
     }
 
-    showSettings(returnTo: "main" | "pause"): void {
+    showSettings(returnTo: ReturnScreen): void {
         this.returnTo = returnTo;
         this.show(
             "settings",
@@ -216,6 +256,7 @@ export class Menus {
 
     back(): void {
         if (this.returnTo === "main") this.showMain();
+        else if (this.returnTo === "office") this.reopenOffice();
         else this.showPause();
     }
 

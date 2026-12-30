@@ -17,6 +17,9 @@ export const runwayText = (route: RouteFlight): string => {
 
 function followingMessage(route: RouteFlight): string {
     const left = `剩 ${route.milesLeft.toFixed(1)} 海里，${minutesText(route.secondsLeft)}`;
+    if (!route.route && route.stage === "climb") {
+        return `四周的山比飞机高：先直着爬高，再转向${route.name}`;
+    }
     const cruise = Math.round((route.route?.cruise ?? 0) / FOOT / 100) * 100;
     switch (route.stage) {
         case "climb":

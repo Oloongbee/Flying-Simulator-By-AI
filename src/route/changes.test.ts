@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
+import { pointOnRunway } from "../game/runway";
 import { AIRPORTS } from "../world/layout";
 import { airport, RouteRig } from "./flight-rig";
 import { distanceTo } from "./geometry";
@@ -7,6 +8,45 @@ import { circlingRadius } from "./planner";
 import { landingRefusal } from "./suitability";
 
 const placeOf = ({ state }: RouteRig) => ({ east: state.position.x, south: state.position.z });
+
+/** Puts the King Air on the valley runway, facing the mountains as after a landing. */
+function inTheValley(along: number): RouteRig {
+    const rig = new RouteRig("kingair350");
+    const { setup, model } = rig.session;
+    const field = airport("valley");
+    const end = field.ends[1];
+    setup.departure = setup.target = { airport: field, end };
+    const position = pointOnRunway(end, along, 0, 0);
+    model.resetOnGround({ position, heading: end.heading, engineRunning: true });
+    return rig;
+}
+
+describe("leaving the valley", () => {
+    it.each(["home", "north", "harbor", "west", "east"])("flies to %s after a landing", (to) => {
+        const rig = inTheValley(700);
+        rig.state.fuelLeft = 100;
+        expect(rig.route.setAirport(airport(to), rig.state)).toBeNull();
+        expect(rig.session.setup.departure.end.designator).toBe("16");
+        expect(rig.state.heading).toBeCloseTo(160, 0);
+        expect(rig.state.fuelLeft).toBe(100);
+        expect(rig.notices.at(-1)).toContain("只能朝南起飞");
+        rig.takeOff();
+        expect(rig.arrive()).toBe(true);
+        expect(rig.session.setup.target.airport.id).toBe(to);
+        expect(rig.lowest).toBeGreaterThan(200);
+    });
+
+    it.each(["north", "east", "home"])("climbs over the mountains first towards %s", (to) => {
+        const rig = inTheValley(40);
+        rig.takeOff();
+        expect(rig.route.setAirport(airport(to), rig.state)).toBeNull();
+        expect(rig.route.following).toBe(true);
+        expect(rig.arrive()).toBe(true);
+        expect(rig.state.crashed).toBeNull();
+        expect(rig.session.setup.target.airport.id).toBe(to);
+        expect(rig.lowest).toBeGreaterThan(120);
+    });
+});
 
 describe("changing the plan", () => {
     it("turns to another airport on the way", () => {

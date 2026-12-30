@@ -10,12 +10,20 @@ import type {
     TimeOfDay,
     WeatherSettings,
 } from "../core/types";
+import { landingRunways } from "../route/estimate";
 import { HARBOR_AIRPORT, HOME_AIRPORT, VALLEY_AIRPORT } from "../world/layout";
 import { isJet, isLight } from "./aircraft-profile";
 import { lowVisibilityWeather } from "./decision";
 import { gliderStart } from "./glider-scenarios";
 import { randomSeed } from "./random";
-import { endIntoWind, METRES_PER_NAUTICAL_MILE, pointOnRunway, type RunwayTarget } from "./runway";
+import {
+    departureRunway,
+    endIntoWind,
+    lineUpDistance,
+    METRES_PER_NAUTICAL_MILE,
+    pointOnRunway,
+    type RunwayTarget,
+} from "./runway";
 import {
     approachHeightFeet,
     findScenario,
@@ -38,6 +46,8 @@ export interface ScenarioOptions {
     sky?: SkyConditions;
     /** Defaults to the Cessna. */
     aircraft?: AircraftId;
+    /** A flight from one airport to another, instead of the usual places. */
+    leg?: { from: Airport; to: Airport };
     /** Repeats the random draw of the emergency scenarios. */
     seed?: number;
 }
@@ -154,11 +164,9 @@ export function buildScenario(id: ScenarioId, options: ScenarioOptions): Scenari
         end: endIntoWind(airport, weather.windDirection, weather.windSpeed),
     });
     const home = runwayAt(airportFor(spec, definition.id));
-    // Keep long tails on the runway.
-    const lineUpAlong = Math.max(25, spec.length * 0.65);
     const lineUp: StartState = {
         kind: "ground",
-        position: pointOnRunway(home.end, lineUpAlong, 0, 0),
+        position: pointOnRunway(home.end, lineUpDistance(spec), 0, 0),
         heading: home.end.heading,
         engineRunning: true,
     };
@@ -173,6 +181,16 @@ export function buildScenario(id: ScenarioId, options: ScenarioOptions): Scenari
         target: home,
         departure: home,
     };
+    if (options.leg) {
+        const { from, to } = options.leg;
+        const departure = departureRunway(from, weather);
+        const { end } = departure;
+        const position = pointOnRunway(end, lineUpDistance(spec), 0, 0);
+        const start: StartState = { ...lineUp, position, heading: end.heading };
+        const target = from === to ? departure : landingRunways(to, weather)[0];
+        const flight: ScenarioDefinition = { ...definition, plan: "transfer" };
+        return { ...base, definition: flight, start, departure, target };
+    }
     if (spec.engineKind === "none") {
         const grounded = definition.id === "winch" || definition.id === "cableBreak";
         const start = grounded ? lineUp : gliderStart(definition.id, home, weather, timeOfDay);

@@ -10,7 +10,9 @@ export function pressKey(game: Game, code: string): void {
     const { rig, hud, menus } = game;
     if (code === "Escape" || code === "KeyP") {
         if (!game.flying) {
-            if (menus.current !== "main") menus.showMain();
+            if (menus.current === "office") game.showMainMenu();
+            else if (menus.current === "controls" || menus.current === "settings") menus.back();
+            else if (menus.current !== "main") menus.showMain();
         } else if (menus.current === "settings" || menus.current === "controls") {
             menus.back();
         } else {

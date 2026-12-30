@@ -21,6 +21,7 @@ async function boot(): Promise<void> {
     const noop = () => {};
     const loading = new Menus(loadSettings(), {
         start: noop,
+        openAirline: noop,
         aircraftChanged: noop,
         resume: noop,
         restart: noop,

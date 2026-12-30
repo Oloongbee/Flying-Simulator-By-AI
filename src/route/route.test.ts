@@ -15,7 +15,7 @@ describe("automatic flights", () => {
         ["a380", "west"],
     ] as const)("%s reaches %s in a gusty wind", (id, to) => {
         const wind = { windDirection: 200, windSpeed: 12, gustSpeed: 16, turbulence: 0.3 };
-        const rig = new RouteRig(id, "takeoff", wind);
+        const rig = new RouteRig(id, "takeoff", { weather: wind });
         rig.route.setAirport(airport(to), rig.state);
         rig.takeOff();
         expect(rig.arrive()).toBe(true);

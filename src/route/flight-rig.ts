@@ -1,9 +1,9 @@
 /** Flies whole routes over the real island without a page, for the tests. */
 import { expect } from "vitest";
-import type { AircraftId, WeatherSettings, World } from "../core/types";
+import type { AircraftId, World } from "../core/types";
 import { createDefaultControls } from "../physics/flight-model";
 import { runwayCoordinates } from "../game/runway";
-import { buildScenario, type ScenarioId } from "../game/scenarios";
+import { buildScenario, type ScenarioId, type ScenarioOptions } from "../game/scenarios";
 import { OPTIONS, takeoffPilot } from "../game/scripted-flight";
 import { Session } from "../game/session";
 import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
@@ -21,6 +21,8 @@ const sampler = {
     obstacleAt: () => false,
 };
 
+export const world = { sampler, airports: AIRPORTS } as unknown as World;
+
 export const airport = (id: string) => AIRPORTS.find((each) => each.id === id)!;
 
 export class RouteRig {
@@ -35,10 +37,9 @@ export class RouteRig {
     constructor(
         id: AircraftId,
         scenario: ScenarioId = "takeoff",
-        weather: WeatherSettings = OPTIONS.weather
+        options: Partial<ScenarioOptions> = {}
     ) {
-        const setup = buildScenario(scenario, { ...OPTIONS, aircraft: id, weather });
-        const world = { sampler, airports: AIRPORTS } as unknown as World;
+        const setup = buildScenario(scenario, { ...OPTIONS, ...options, aircraft: id });
         this.session = new Session(world, setup, {
             onTouchdown: () => this.touchdowns++,
             onNotice: (text) => this.notices.push(text),

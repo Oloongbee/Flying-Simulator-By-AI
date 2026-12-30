@@ -1,6 +1,7 @@
 /** Main loop and wiring between the session, views, input, audio and interface. */
 import { AIRCRAFT_SPECS } from "../core/aircraft-specs";
-import type { ControlInputs, ViewMode, World } from "../core/types";
+import type { AircraftId, ControlInputs, ViewMode, World } from "../core/types";
+import { AirlineDesk } from "../airline/desk";
 import { GameAudio, type AudioListenerInfo } from "../audio/audio";
 import { GamepadInput } from "../input/gamepad";
 import { Keyboard } from "../input/keyboard";
@@ -68,6 +69,7 @@ export class Game {
     private readonly greyOut = new GreyOut();
     readonly menus: Menus;
     readonly pointer: PointerInput;
+    readonly airline: AirlineDesk;
     private readonly worldSync = new WorldSync();
     private readonly surroundings: Surroundings;
     private readonly listener: AudioListenerInfo = {
@@ -87,13 +89,15 @@ export class Game {
         this.captain = new Captain(scene, this.rig);
         this.surroundings = new Surroundings(world, this.audio, this.hud);
         this.menus = new Menus(this.settings, {
-            start: (id) => this.withAircraft(() => this.startScenario(id)),
-            aircraftChanged: () => this.withAircraft(() => this.showMainMenu()),
+            start: (id) => this.withAircraft(this.settings.aircraft, () => this.startScenario(id)),
+            openAirline: () => this.airline.open(),
+            aircraftChanged: () => this.showMainMenu(),
             resume: () => this.setPaused(false),
             restart: () => this.restart(),
-            quit: () => this.showMainMenu(),
+            quit: () => this.airline.dismiss() || this.showMainMenu(),
             settingsChanged: () => this.applySettings(),
         });
+        this.airline = new AirlineDesk(this, world);
         this.map = new MapOverlay({
             chooseAirport: (airport) => this.session.route.setAirport(airport, this.session.state),
             choosePoint: (east, south) =>
@@ -174,8 +178,8 @@ export class Game {
     }
 
     /** Shows a short indicator while the models of another aircraft are built. */
-    private withAircraft(action: () => void): void {
-        if (this.scene.has(this.settings.aircraft)) {
+    withAircraft(id: AircraftId, action: () => void): void {
+        if (this.scene.has(id)) {
             action();
             return;
         }
@@ -183,21 +187,29 @@ export class Game {
     }
 
     showMainMenu(): void {
+        this.airline.leave();
+        this.withAircraft(this.settings.aircraft, () => {
+            this.showBackdrop("takeoff", this.currentOptions());
+            this.menus.showMain();
+        });
+    }
+
+    /** A parked aircraft behind a menu. */
+    showBackdrop(id: ScenarioId, options: ScenarioOptions): void {
         this.flying = false;
         this.paused = false;
         this.manualClock = false;
         this.options = null;
-        this.load("takeoff", this.currentOptions());
+        this.load(id, options);
         this.keyboard.active = false;
         this.hud.root.hidden = true;
         this.map.root.hidden = true;
         this.mapOpen = false;
         this.guidance.group.visible = false;
         this.audio.setPaused(true);
-        this.menus.showMain();
     }
 
-    private currentOptions(): ScenarioOptions {
+    currentOptions(): ScenarioOptions {
         const { difficulty, timeOfDay, weather, sky, aircraft } = this.settings;
         return { difficulty, timeOfDay, weather: { ...weather }, sky: { ...sky }, aircraft };
     }
@@ -232,6 +244,7 @@ export class Game {
     }
 
     startScenario(id: ScenarioId, overrides: Partial<ScenarioOptions> = {}): void {
+        this.airline.leave();
         this.scenarioId = id;
         this.options = { ...this.currentOptions(), ...overrides };
         this.flying = true;
@@ -257,6 +270,10 @@ export class Game {
     }
 
     restart(): void {
+        if (this.airline.flight) {
+            this.hud.showHint("经营模式里一班只能飞一次；要放弃请按 P", 4);
+            return;
+        }
         this.startScenario(this.scenarioId, this.options ?? {});
     }
 
@@ -281,7 +298,7 @@ export class Game {
     }
 
     setPaused(paused: boolean): void {
-        if (!this.flying) return;
+        if (!this.flying || (!paused && this.airline.putAway())) return;
         this.paused = paused;
         this.keyboard.active = !paused;
         this.keyboard.clear();
@@ -293,8 +310,9 @@ export class Game {
             return;
         }
         this.hud.setTooltip("");
-        const landed = this.session.tracker.landed && !this.session.tracker.delivered;
-        if (landed && this.session.state.onGround) this.showLanding();
+        const { tracker, state } = this.session;
+        const landed = tracker.landed && !tracker.delivered && !this.airline.flight;
+        if (landed && state.onGround) this.showLanding();
         else this.menus.showPause();
     }
 
@@ -306,11 +324,17 @@ export class Game {
     }
 
     private showReport(report: Report): void {
+        this.halt();
+        this.audio.setPaused(true);
+        this.menus.showReport(report);
+    }
+
+    /** Stops the clock under a result card. */
+    halt(): void {
         this.paused = true;
         this.keyboard.active = false;
         this.keyboard.clear();
-        this.audio.setPaused(true);
-        this.menus.showReport(report);
+        this.pointer.release();
     }
 
     /** Advances the simulation without waiting for real time (automated tests). */
@@ -335,6 +359,7 @@ export class Game {
         while (steps < pace) {
             session.tick(STEP, keys, walking ? null : pad, pace);
             this.surroundings.tick(session, STEP);
+            this.airline.flight?.tick(STEP);
             steps += 1;
             const reason = this.warp.check(session);
             if (!reason) continue;
@@ -429,7 +454,7 @@ export class Game {
         this.hud.updateData(state, controls, setup.weather, this.session.glider?.vario.value);
         this.hud.setAutoflight(spec.autoflight ? autoflight.state : null, autoflight.goingAround);
         this.hud.setCoach(coaching.message, coaching.warning);
-        this.hud.setPace(this.warp.label);
+        this.hud.setPace([this.airline.label, this.warp.label].filter(Boolean).join("　"));
         const { route } = this.session;
         const { others } = this.surroundings;
         if (this.mapOpen) this.map.draw({ spec, state, target: setup.target, route, others });
@@ -437,21 +462,22 @@ export class Game {
 
     private checkOutcome(): void {
         const { state, tracker } = this.session;
-        const card = state.crashed ? null : this.session.takeReport();
+        const { airline } = this;
+        const card = state.crashed || airline.flight ? null : this.session.takeReport();
         if (card) {
             this.showReport(card);
         } else if (state.crashed) {
             if (this.crashShown) return;
             this.crashShown = true;
-            this.paused = true;
-            this.keyboard.active = false;
-            this.keyboard.clear();
+            this.halt();
             this.audio.crash();
             const glider = this.session.glider ? GLIDER_CRASH_MESSAGES[state.crashed] : null;
             const message = glider ?? CRASH_MESSAGES[state.crashed];
             // Let the impact sound before the audio context is suspended.
             setTimeout(() => this.crashShown && this.audio.setPaused(true), 1800);
-            this.menus.showCrash(message);
+            if (!airline.crashed(message)) this.menus.showCrash(message);
+        } else if (airline.flight) {
+            airline.check();
         } else if (
             tracker.landed &&
             !tracker.delivered &&

@@ -20,6 +20,26 @@ export function button(label: string, onClick: () => void, className = "button")
     return node;
 }
 
+/** Asks once more before it does something that cannot be undone. */
+export function confirmButton(label: string, question: string, onClick: () => void) {
+    let asked = false;
+    const node = button(label, () => {
+        if (asked) {
+            onClick();
+            return;
+        }
+        asked = true;
+        node.textContent = question;
+        node.classList.add("asking");
+    });
+    node.addEventListener("blur", () => {
+        asked = false;
+        node.textContent = label;
+        node.classList.remove("asking");
+    });
+    return node;
+}
+
 export const keycap = (label: string) => element("kbd", "", label);
 
 /** Writes text only when it changed, to keep layout work low. */

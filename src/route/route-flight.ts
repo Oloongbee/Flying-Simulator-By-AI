@@ -9,11 +9,13 @@ import type {
     WeatherSettings,
     Airport,
 } from "../core/types";
-import { endIntoWind, runwayCoordinates, type RunwayTarget } from "../game/runway";
+import { runwayCoordinates, type RunwayTarget } from "../game/runway";
+import { AIRPORTS } from "../world/layout";
 import { Crew } from "./crew";
-import { ahead, wrapDegrees, type GroundPoint } from "./geometry";
-import { FOOT, interceptDistance, routeSpeed } from "./performance";
-import { RoutePlanner, type Destination, type Route } from "./planner";
+import { afterTakeoff, landingRunways, secondsFor } from "./estimate";
+import { wrapDegrees, type GroundPoint } from "./geometry";
+import { FOOT, interceptDistance } from "./performance";
+import { CEILING, RoutePlanner, type Destination, type Route } from "./planner";
 import { landingRefusal } from "./suitability";
 import { RouteTracker } from "./tracker";
 
@@ -31,6 +33,8 @@ export interface RouteEvents {
     notice(text: string): void;
     /** Parked on the destination runway. */
     arrived(): void;
+    /** The runway can only be left in the other direction. */
+    turnAround(departure: RunwayTarget): void;
 }
 
 export class RouteFlight {
@@ -45,6 +49,8 @@ export class RouteFlight {
     private nextPlan = 0;
     private aroundAgain = false;
     private losingHeight = false;
+    /** Mountains all around: straight ahead and up until there is a safe way. */
+    private climbingOut = false;
 
     constructor(
         private readonly spec: AircraftSpec,
@@ -83,10 +89,26 @@ export class RouteFlight {
             return "正在落地，停稳后再选新的目的地";
         }
         this.destination = destination;
+        this.leaveOneWayRunway(state);
         this.autoflight.leaveApproach();
         this.plan(state);
         if (this.autoflight.state.autopilot) this.follow(state);
         return null;
+    }
+
+    /** Mountains behind the runway: whoever landed there has to take off the way they came. */
+    private leaveOneWayRunway(state: AircraftState): void {
+        if (!state.onGround || state.groundSpeed > 2) return;
+        for (const airport of AIRPORTS) {
+            if (airport.landingEnd === undefined) continue;
+            const end = airport.ends[airport.landingEnd];
+            const { along, cross } = runwayCoordinates(end, state.position);
+            const beside = Math.abs(cross) > airport.runwayWidth;
+            if (beside || along < 0 || along > airport.runwayLength) continue;
+            if (Math.abs(wrapDegrees(end.heading - state.heading)) > 90) return;
+            const departure = airport.ends[airport.landingEnd === 0 ? 1 : 0];
+            this.events.turnAround({ airport, end: departure });
+        }
     }
 
     /** Forgets the destination; an engaged autopilot keeps its heading and altitude. */
@@ -101,7 +123,7 @@ export class RouteFlight {
 
     /** The pilot takes over the targets; the route stays on the map. */
     release(): void {
-        this.following = false;
+        this.following = this.climbingOut = false;
         this.stage = "waiting";
     }
 
@@ -109,9 +131,10 @@ export class RouteFlight {
     follow(state: AircraftState): void {
         if (!this.destination || state.onGround) return;
         this.plan(state);
-        if (!this.tracker) {
-            this.events.notice(this.problem);
-            return;
+        this.climbingOut = !this.tracker;
+        if (this.climbingOut) {
+            this.events.notice("四周的山比飞机高：先直着爬高，再转向目的地");
+            this.autoflight.holdPresent(state);
         }
         this.following = true;
         this.aroundAgain = false;
@@ -123,32 +146,21 @@ export class RouteFlight {
         if (this.following) this.aroundAgain = true;
     }
 
-    private runways(airport: Airport): RunwayTarget[] {
-        const { windDirection, windSpeed } = this.weather;
-        if (airport.landingEnd !== undefined) {
-            return [{ airport, end: airport.ends[airport.landingEnd] }];
-        }
-        // Next to no wind: whichever direction is closer.
-        if (windSpeed < 3) return airport.ends.map((end) => ({ airport, end }));
-        return [{ airport, end: endIntoWind(airport, windDirection, windSpeed) }];
-    }
-
     private plan(state: AircraftState): void {
         const { destination, spec } = this;
         if (!destination) return;
         const goal: Destination =
             "airport" in destination
-                ? { kind: "runway", options: this.runways(destination.airport) }
+                ? { kind: "runway", options: landingRunways(destination.airport, this.weather) }
                 : { kind: "point", place: destination.place };
         const place = { east: state.position.x, south: state.position.z };
         // On the ground the route starts after the take-off in the present direction.
-        const start = state.onGround ? ahead(place, state.heading, 3000) : place;
-        const height = state.onGround ? 90 : 0;
-        const heading = state.onGround ? state.heading : state.track;
+        const begin = state.onGround
+            ? afterTakeoff(place, state.heading, state.position.y)
+            : { start: { ...place, heading: state.track }, altitude: state.position.y };
         const speed = Math.max(state.indicatedAirspeed, spec.speeds.initialClimb);
         const request = { spec, terrain: this.terrain, destination: goal, speed };
-        const altitude = state.position.y + height;
-        const planner = new RoutePlanner({ ...request, start: { ...start, heading }, altitude });
+        const planner = new RoutePlanner({ ...request, ...begin });
         const route = planner.plan();
         this.nextPlan = state.time + 5;
         this.tracker = route && new RouteTracker(route, spec);
@@ -170,6 +182,7 @@ export class RouteFlight {
             this.rollOut(levers, state);
             return;
         }
+        if (this.climbingOut) this.climbOut(levers, state, delta);
         const { tracker } = this;
         if (!this.destination || !tracker) return;
         if (this.following && state.onGround && this.stage === "approach") {
@@ -194,6 +207,25 @@ export class RouteFlight {
             return;
         }
         this.fly(this.tracker ?? tracker, levers, state, navigation, delta);
+    }
+
+    private climbOut(levers: ControlInputs, state: AircraftState, delta: number): void {
+        const automatic = this.autoflight.state;
+        if (!automatic.autopilot || state.onGround) {
+            this.release();
+            return;
+        }
+        if (state.time > this.nextPlan) this.plan(state);
+        if (this.tracker) {
+            this.climbingOut = false;
+            return;
+        }
+        automatic.targetAltitude = Math.round(CEILING / FOOT / 100) * 100;
+        const height = state.heightAboveGround;
+        // The pattern speed climbs steeper than the cruise speed.
+        const turnSpeed = this.spec.speeds.pattern;
+        const progress = { height, toEntry: Infinity, toThreshold: null, turnSpeed };
+        this.crew.fly(levers, state, automatic, { ...progress, holding: false }, delta);
     }
 
     private fly(
@@ -292,14 +324,7 @@ export class RouteFlight {
     /** Seconds until touchdown (or the chosen point) at the planned speeds. */
     get secondsLeft(): number {
         const { tracker, spec } = this;
-        if (!tracker) return 0;
-        const { pattern, final } = spec.speeds;
-        const slow = Math.min(tracker.toEntry, 9000);
-        const enRoute = (tracker.toEntry - slow) / (routeSpeed(spec) * 0.5144 * 1.07);
-        const approach = tracker.left - tracker.toEntry;
-        const mean = (pattern + final) / 2;
-        // Accelerating and turning take a little longer than the straight legs.
-        return 1.1 * (enRoute + slow / (pattern * 0.55) + approach / (mean * 0.53));
+        return tracker ? secondsFor(spec, tracker.left, tracker.toEntry) : 0;
     }
 
     get milesLeft(): number {

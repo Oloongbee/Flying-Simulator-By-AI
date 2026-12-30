@@ -57,6 +57,20 @@ td.value { text-align: right; color: var(--amber); font-size: 16px; white-space:
 .grade { font-size: 34px; color: var(--amber); font-weight: 700; }
 .grade.bad { color: var(--red); }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; }
+table + .subtitle { margin: 10px 0 4px; }
+.money { font-size: 24px; color: var(--amber); font-weight: 700; }
+.cards.jobs { grid-template-columns: repeat(2, 1fr); }
+.cards.jobs .card em { display: block; font-size: 14px; }
+.cards.jobs .card span { display: block; }
+.main .cards.places { grid-template-columns: repeat(3, 1fr); }
+.cards.fleet { grid-template-columns: repeat(5, 1fr); }
+.card.offer { cursor: default; }
+.card.offer:hover { border-color: var(--line); }
+.card.offer .button { padding: 1px 7px; font-size: 13px; white-space: nowrap; align-self: flex-start; margin-top: auto; }
+.cards.places .offer em, .cards.places .offer .button { display: block; margin-top: 2px; }
+.button:disabled { color: var(--dim); cursor: default; border-color: var(--line); }
+.button.asking { border-color: var(--red); color: var(--red); }
+.refused { color: var(--red); }
 .progress { height: 6px; background: var(--line); margin: 14px 0 6px; }
 .progress div { height: 100%; width: 0; background: var(--amber); }
 .strip { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: flex;

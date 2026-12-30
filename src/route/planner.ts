@@ -15,11 +15,12 @@ import {
 import { CLEARANCE, safeAltitudes, type SafeAltitudes } from "./safe-altitude";
 
 /** Highest cruise altitude, metres; tops every mountain of the island. */
-const CEILING = 2440;
+export const CEILING = 2440;
 /** Level metres before the entry, to slow down and settle. */
 const LEVEL = 3000;
 /** Straight ahead before the first turn, metres; tried in this order. */
 const CLIMB_OUTS = [0, 4000, 8000, 12000];
+const CLIMB_OUT_SPACING = 160;
 /** Metres of detour that a full length final is worth. */
 const PENALTY_SHORT_FINAL = 15000;
 
@@ -69,6 +70,15 @@ interface Arrival {
 /** Radius of the circle flown over a chosen point, metres. */
 export const circlingRadius = (spec: AircraftSpec): number =>
     turnRadius(spec.speeds.pattern, 1000) * 1.3;
+
+/** The climb-out as closely spaced points, so that the ground below it is checked, too. */
+function straight(start: Pose, length: number): PathPoint[] {
+    const count = Math.round(length / CLIMB_OUT_SPACING);
+    return Array.from({ length: count }, (_, index) => {
+        const distance = index * CLIMB_OUT_SPACING;
+        return { ...ahead(start, start.heading, distance), distance };
+    });
+}
 
 /** Straight in, over a base leg from either side, or over a downwind leg on either side. */
 function arrivals(spec: AircraftSpec, target: RunwayTarget): Arrival[] {
@@ -171,7 +181,7 @@ export class RoutePlanner {
             const { points } = path;
             if (climbOut > 0) {
                 for (const point of points) point.distance += climbOut;
-                points.unshift({ east: start.east, south: start.south, distance: 0 });
+                points.unshift(...straight(start, climbOut));
             }
             const turned = path.turned > 300 ? climbOut + path.turned : 0;
             const route = this.finish(arrival, points, { turned, turnSpeed });
