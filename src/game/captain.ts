@@ -1,6 +1,6 @@
 /** Takes the captain out of the seat and back, and runs the walk through the cabin. */
 import { Vector3 } from "three";
-import type { ViewMode } from "../core/types";
+import type { SoundPlace, ViewMode } from "../core/types";
 import type { KeySource } from "../input/pilot";
 import type { CameraRig } from "./camera";
 import { CabinWalker, returnCall, stayReason, turnStep, type Unattended } from "./cabin-walk";
@@ -25,6 +25,14 @@ export class Captain {
         const { walker } = this;
         if (!walker) return this.scene.cockpit.eyePosition;
         return this.eye.set(walker.eye.x, walker.eye.y, walker.eye.z);
+    }
+
+    /** What the cabin sounds like at the captain's place. */
+    get soundPlace(): SoundPlace | null {
+        const { cabin } = this.scene.cockpit;
+        if (!this.walker || !cabin) return null;
+        const { eye, position } = this.walker;
+        return cabin.soundAt({ x: eye.x, y: position.y, z: eye.z });
     }
 
     /** Leaves the seat; returns the reason when that is not possible. */

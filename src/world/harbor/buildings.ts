@@ -29,12 +29,10 @@ export const MASTS = [
     [660, 476],
 ];
 export const MAST_HEIGHT = 28;
+/** The stands at u -1060, -380 and -240 belong to the aircraft that move. */
 export const PARKED = [
     { u: -845, v: 520, heading: 180, scale: 1, accent: 0x1f5fa8 },
     { u: -555, v: 520, heading: 0, scale: 1, accent: 0xb3342c },
-    { u: -1060, v: 508, heading: 180, scale: 1.3, accent: 0x1c7a68 },
-    { u: -380, v: 505, heading: 180, scale: 1, accent: 0x6a3d8c },
-    { u: -240, v: 505, heading: 180, scale: 1, accent: 0xd07a18 },
 ];
 
 export class Site {

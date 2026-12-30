@@ -97,6 +97,7 @@ export interface WheelState {
 }
 
 export type CrashReason =
+    | "collision"
     | "hardLanding"
     | "wingStrike"
     | "propellerStrike"
@@ -526,6 +527,18 @@ export interface PassengerSeat extends FloorPoint {
     label: string;
 }
 
+/** How the aircraft sounds at one place in the cabin; every value is 0 … 1 except `side`. */
+export interface SoundPlace {
+    /** Closeness to the engines, and how far behind them, where the jets roar. */
+    engines: number;
+    behind: number;
+    /** Closeness to the wall with its airflow; `side` is -1 at the left wall, 1 at the right. */
+    wall: number;
+    side: number;
+    /** People around. */
+    company: number;
+}
+
 /** The part of an aircraft behind the pilots that can be walked through. */
 export interface Cabin {
     /** Overlapping rectangles that together make up the free floor. */
@@ -536,6 +549,7 @@ export interface Cabin {
     freeSeats: PassengerSeat[];
     /** Chinese name of the place, e.g. "客舱第 12 排". */
     placeName(point: FloorPoint): string;
+    soundAt(point: FloorPoint): SoundPlace;
     /** Shows the interior around the walker; null hides it while everyone is seated. */
     setWalker(point: FloorPoint | null, shadows: boolean): void;
 }

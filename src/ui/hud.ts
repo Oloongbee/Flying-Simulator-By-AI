@@ -8,6 +8,7 @@ import type {
     WeatherSettings,
 } from "../core/types";
 import { autoflightLine } from "../game/automation";
+import type { Message } from "../game/messages";
 import { flapField, gearField, powerField, speedBrakeField } from "./hud-fields";
 import { element, setText } from "./dom";
 
@@ -44,11 +45,15 @@ export class Hud {
     private readonly coachBox: HTMLElement;
     private readonly stick: HTMLElement;
     private readonly hint = element("div", "hint");
+    private readonly speaker = element("b");
+    private readonly speech = element("span");
+    private readonly subtitles = element("div", "subtitles", this.speaker, this.speech);
     private hintTimer = 0;
     private highestLoad = 1;
     private spec: AircraftSpec = AIRCRAFT_SPECS.c172;
     private readonly labels = new Map<FieldId, HTMLElement>();
     private readonly autoflight = element("div", "autoflight");
+    private readonly pace = element("div", "pace");
 
     constructor() {
         for (const [id, label, compact] of FIELDS) {
@@ -60,8 +65,15 @@ export class Hud {
             if (!compact) this.optional.push(gauge);
             this.strip.append(gauge);
         }
-        this.coachBox = element("div", "coach", this.autoflight, this.warning, this.message);
-        this.autoflight.hidden = true;
+        this.coachBox = element(
+            "div",
+            "coach",
+            this.pace,
+            this.autoflight,
+            this.warning,
+            this.message
+        );
+        this.autoflight.hidden = this.pace.hidden = true;
         this.stick = element(
             "div",
             "stick",
@@ -69,7 +81,15 @@ export class Hud {
             element("div", "pedal", this.pedal)
         );
         this.tooltip.hidden = this.hint.hidden = this.warning.hidden = true;
-        this.root.append(this.strip, this.coachBox, this.stick, this.tooltip, this.hint);
+        this.subtitles.hidden = true;
+        this.root.append(
+            this.strip,
+            this.coachBox,
+            this.stick,
+            this.tooltip,
+            this.hint,
+            this.subtitles
+        );
         this.root.hidden = true;
         this.setAircraft(this.spec);
     }
@@ -100,6 +120,12 @@ export class Hud {
         if (state && active) setText(this.autoflight, autoflightLine(state, goingAround));
     }
 
+    /** An empty label hides the note about accelerated time. */
+    setPace(label: string): void {
+        this.pace.hidden = !label;
+        setText(this.pace, label);
+    }
+
     setCompact(compact: boolean): void {
         for (const gauge of this.optional) gauge.hidden = compact;
     }
@@ -120,6 +146,15 @@ export class Hud {
         setText(this.hint, text);
         this.hint.hidden = false;
         this.hintTimer = seconds;
+    }
+
+    /** What is being said, or null. */
+    setSubtitle(message: Message | null): void {
+        this.subtitles.hidden = !message;
+        if (!message) return;
+        setText(this.speaker, message.speaker);
+        setText(this.speech, message.text);
+        this.subtitles.dataset.kind = message.kind;
     }
 
     setTooltip(text: string, x = 0, y = 0): void {

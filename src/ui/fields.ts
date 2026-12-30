@@ -168,8 +168,12 @@ export function settingsFields(settings: Settings, changed: () => void): HTMLEle
             settings.invertPitch = value;
             changed();
         }),
-        checkbox("高度语音播报", settings.voiceCallouts, (value) => {
+        checkbox("语音播报", settings.voiceCallouts, (value) => {
             settings.voiceCallouts = value;
+            changed();
+        }),
+        checkbox("其他飞机", settings.traffic, (value) => {
+            settings.traffic = value;
             changed();
         }),
         checkbox("进近引导框", settings.guidanceFrames, (value) => {

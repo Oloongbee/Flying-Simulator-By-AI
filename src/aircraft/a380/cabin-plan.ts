@@ -204,5 +204,6 @@ export const A380_CABIN: CabinPlan = {
         across(2.4, 11.3, 12.45, UPPER),
         across(2.0, 18.7, 20.1, UPPER),
     ],
+    engines: -1,
     colours: { seat: 0x4b3166, headrest: 0xd98f33, carpet: 0x30263f },
 };

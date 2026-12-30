@@ -162,5 +162,6 @@ export const B747_CABIN: CabinPlan = {
         across(2.2, 19.3, 20.6, MAIN),
         across(1.31, 22.85, 23.15, MAIN),
     ],
+    engines: -2,
     colours: { seat: 0x243f70, headrest: 0x5c9ad2, carpet: 0x2b3850 },
 };

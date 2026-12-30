@@ -42,7 +42,7 @@ export class CalloutTracker {
 }
 
 /** Only voices installed locally are used, so nothing leaves the computer. */
-export function speak(text: string, volume: number): boolean {
+export function speak(text: string, volume: number, rate = 1.3): boolean {
     const synthesis = globalThis.speechSynthesis;
     const voice = synthesis
         ?.getVoices()
@@ -51,7 +51,7 @@ export function speak(text: string, volume: number): boolean {
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.voice = voice;
     utterance.lang = voice.lang;
-    utterance.rate = 1.3;
+    utterance.rate = rate;
     utterance.volume = Math.min(1, volume);
     synthesis.cancel();
     synthesis.speak(utterance);

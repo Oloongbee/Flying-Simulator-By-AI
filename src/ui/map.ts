@@ -13,6 +13,8 @@ const MARGIN = 1.1;
 /** Pixels around an airport that belong to it. */
 const PICK_RANGE = 24;
 const ROUTE_COLOUR = "#e256c8";
+const OWN = { colour: "#f2a93b", size: 1 };
+const OTHER = { colour: "#ffffff", size: 0.6 };
 
 export interface MapActions {
     /** Both return the reason when the destination is refused. */
@@ -28,6 +30,7 @@ export interface MapFlight {
     state: AircraftState;
     target: RunwayTarget;
     route: RouteFlight;
+    others: readonly { state: AircraftState }[];
 }
 
 export class MapOverlay {
@@ -122,7 +125,7 @@ export class MapOverlay {
 
     draw(flight: MapFlight): void {
         this.describe(flight);
-        const { state, target, route } = flight;
+        const { state, target, route, others } = flight;
         const room = Math.min(window.innerWidth - 340, window.innerHeight - 40);
         const size = Math.round(Math.max(260, room));
         const density = Math.min(2, window.devicePixelRatio);
@@ -147,7 +150,8 @@ export class MapOverlay {
         else if (!route.destination) this.drawPattern(context, target, x, y);
         this.drawPlaces(context, flight, x, y);
         this.drawTrack(context, x, y);
-        this.drawAircraft(context, state, x, y);
+        for (const other of others) this.drawAircraft(context, other.state, x, y, OTHER);
+        this.drawAircraft(context, state, x, y, OWN);
     }
 
     private extentFor({ route }: RouteFlight): number {
@@ -252,14 +256,16 @@ export class MapOverlay {
         context: CanvasRenderingContext2D,
         state: AircraftState,
         x: (east: number) => number,
-        y: (south: number) => number
+        y: (south: number) => number,
+        { colour, size }: typeof OWN
     ): void {
         context.save();
         context.translate(x(state.position.x), y(state.position.z));
         context.rotate((state.heading * Math.PI) / 180);
+        context.scale(size, size);
         context.lineWidth = 3;
         context.strokeStyle = "#0c0e0f";
-        context.fillStyle = "#f2a93b";
+        context.fillStyle = colour;
         context.beginPath();
         context.moveTo(0, -11);
         context.lineTo(7, 9);

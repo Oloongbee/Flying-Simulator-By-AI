@@ -24,8 +24,11 @@ export function pressKey(game: Game, code: string): void {
         game.setView(walking ? "cockpit" : "cabin");
     } else if (code === "KeyC") {
         game.setView(VIEWS[(VIEWS.indexOf(rig.view) + 1) % VIEWS.length]);
+    } else if (code === "Digit6") {
+        hud.showHint(game.warp.next(game.session), 3);
     } else if (code.startsWith("Digit")) {
-        game.setView(VIEWS[Number(code.slice(5)) - 1]);
+        const view = VIEWS[Number(code.slice(5)) - 1];
+        if (view) game.setView(view);
     } else if (code === "KeyV") {
         rig.recentre();
     } else if (code === "KeyM") {

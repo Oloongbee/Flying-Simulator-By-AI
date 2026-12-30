@@ -88,6 +88,8 @@ export interface CabinPlan {
     /** Where the captain stands behind the pilots' seats. */
     seat: FloorPoint;
     colours: CabinColours;
+    /** Station of the engines, on average. */
+    engines: number;
 }
 
 export const SEAT_WIDTH = 0.47;

@@ -20,6 +20,8 @@ export interface Settings {
     invertPitch: boolean;
     quality: Quality;
     guidanceFrames: boolean;
+    /** Other aircraft at the airports, and the tower. */
+    traffic: boolean;
 }
 
 const STORAGE_KEY = "skyhawk-settings";
@@ -37,6 +39,7 @@ export function defaultSettings(): Settings {
         invertPitch: false,
         quality: "high",
         guidanceFrames: true,
+        traffic: true,
     };
 }
 

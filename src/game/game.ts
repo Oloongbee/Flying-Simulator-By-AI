@@ -26,6 +26,8 @@ import { GLIDER_CRASH_MESSAGES } from "./glider-cards";
 import { CRASH_MESSAGES, Session } from "./session";
 import { setCloudAnchors } from "../world/clouds-anchors";
 import { loadSettings, saveSettings } from "./settings";
+import { Surroundings } from "./surroundings";
+import { TimeWarp } from "./time-warp";
 import { WorldSync } from "./world-sync";
 
 const STEP = 1 / 60;
@@ -52,6 +54,7 @@ export class Game {
     private options: ScenarioOptions | null = null;
     readonly rig = new CameraRig();
     readonly captain: Captain;
+    readonly warp = new TimeWarp();
     private readonly keyboard = new Keyboard();
     private readonly gamepad = new GamepadInput();
     readonly audio = new GameAudio();
@@ -66,7 +69,14 @@ export class Game {
     readonly menus: Menus;
     readonly pointer: PointerInput;
     private readonly worldSync = new WorldSync();
-    private readonly listener: AudioListenerInfo = { inside: true, distance: 0, recedingSpeed: 0 };
+    private readonly surroundings: Surroundings;
+    private readonly listener: AudioListenerInfo = {
+        inside: true,
+        distance: 0,
+        recedingSpeed: 0,
+        cabin: null,
+        facing: 1,
+    };
 
     constructor(
         canvas: HTMLCanvasElement,
@@ -75,6 +85,7 @@ export class Game {
         private readonly world: World
     ) {
         this.captain = new Captain(scene, this.rig);
+        this.surroundings = new Surroundings(world, this.audio, this.hud);
         this.menus = new Menus(this.settings, {
             start: (id) => this.withAircraft(() => this.startScenario(id)),
             aircraftChanged: () => this.withAircraft(() => this.showMainMenu()),
@@ -206,7 +217,9 @@ export class Game {
         this.audio.setAircraft(spec);
         this.hud.setAircraft(spec);
         this.alerts.reset(this.session);
+        this.surroundings.reset(this.session, this.settings.traffic && this.flying);
         this.accumulator = 0;
+        this.warp.reset();
         this.greyOut.reset();
         this.crashShown = false;
         this.map.clearTrack();
@@ -215,9 +228,9 @@ export class Game {
     startScenario(id: ScenarioId, overrides: Partial<ScenarioOptions> = {}): void {
         this.scenarioId = id;
         this.options = { ...this.currentOptions(), ...overrides };
+        this.flying = true;
         this.load(id, this.options);
         const { setup } = this.session;
-        this.flying = true;
         this.manualClock = false;
         this.pointer.release();
         this.keyboard.clear();
@@ -299,17 +312,30 @@ export class Game {
         if (!this.flying) return;
         this.manualClock = true;
         const count = Math.round(seconds / STEP);
-        for (let i = 0; i < count; i++) this.tick();
+        for (let i = 0; i < count; i++) this.tick(1);
         this.present(Math.min(seconds, 0.1), true);
     }
 
-    private tick(): void {
+    /** One step of real time, during which the flight advances by `pace` steps. */
+    private tick(pace: number): void {
         const session = this.session;
         const pad = this.gamepad.poll();
         const { walking } = this.captain;
         session.pilot.mouseYoke = this.pointer.yokeEnabled && !walking ? this.pointer.yoke : null;
         // Nobody touches the controls while the captain is on foot.
-        session.tick(STEP, walking ? NO_KEYS : this.keyboard, walking ? null : pad);
+        const keys = walking ? NO_KEYS : this.keyboard;
+        const started = performance.now();
+        let steps = 0;
+        while (steps < pace) {
+            session.tick(STEP, keys, walking ? null : pad, pace);
+            this.surroundings.tick(session, STEP);
+            steps += 1;
+            const reason = this.warp.check(session);
+            if (!reason) continue;
+            this.hud.showHint(reason, 4);
+            break;
+        }
+        this.warp.measure(performance.now() - started, steps);
         this.captain.tick(STEP, this.keyboard);
         this.map.record(session.state);
     }
@@ -322,7 +348,7 @@ export class Game {
         if (running) {
             this.accumulator = Math.min(0.25, this.accumulator + delta);
             while (this.accumulator >= STEP) {
-                this.tick();
+                this.tick(this.warp.pace);
                 this.accumulator -= STEP;
             }
             this.scene.adapt(raw);
@@ -360,6 +386,7 @@ export class Game {
         this.worldSync.update(this.world, this.session, this.rig, step);
         this.guidance.update(state.position);
         this.cable.update(state, session.glider?.winch ?? null);
+        this.surroundings.draw(rig, step);
         this.scene.render(rig, this.flying ? rig.view : "menu");
         // Cloud whitens the windows, not the inside of the cabin.
         const cloud = rig.view === "cabin" ? 0 : world.cloudDensityAt(rig.world.position);
@@ -371,12 +398,16 @@ export class Game {
         this.listener.inside = inside;
         this.listener.distance = rig.world.position.distanceTo(state.position);
         this.listener.recedingSpeed = rig.view === "flyby" ? rig.recedingSpeed : 0;
+        this.listener.cabin = rig.view === "cabin" ? this.captain.soundPlace : null;
+        this.listener.facing = Math.cos(rig.gaze.yaw);
         const surface = world.sampler.surfaceAt(state.position.x, state.position.z);
         const braking = Math.max(session.controls.brakeLeft, session.controls.brakeRight);
         const climb = session.glider?.vario.value ?? null;
         this.audio.update(state, surface, braking, this.listener, delta, climb);
         if (!this.paused) {
-            this.alerts.update(session, this.audio, this.hud, this.settings.voiceCallouts);
+            const voice = this.settings.voiceCallouts;
+            this.alerts.update(session, this.audio, this.hud, voice);
+            this.surroundings.speak(rig, delta, voice);
         }
         this.updateOverlay(delta);
         if (!this.paused) this.checkOutcome();
@@ -392,8 +423,10 @@ export class Game {
         this.hud.updateData(state, controls, setup.weather, this.session.glider?.vario.value);
         this.hud.setAutoflight(spec.autoflight ? autoflight.state : null, autoflight.goingAround);
         this.hud.setCoach(coaching.message, coaching.warning);
+        this.hud.setPace(this.warp.label);
         const { route } = this.session;
-        if (this.mapOpen) this.map.draw({ spec, state, target: setup.target, route });
+        const { others } = this.surroundings;
+        if (this.mapOpen) this.map.draw({ spec, state, target: setup.target, route, others });
     }
 
     private checkOutcome(): void {

@@ -65,5 +65,6 @@ export const A320_CABIN: CabinPlan = {
         aisle(0, -11.0, 12.7, FLOOR),
         across(0.9, 12.58, 13.1, FLOOR),
     ],
+    engines: -3.2,
     colours: { seat: 0x1c4a66, headrest: 0x159a98, carpet: 0x25405a },
 };

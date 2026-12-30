@@ -10,8 +10,10 @@ import { addLining } from "./lining";
 import { createCabinLight, type CabinLight } from "./light";
 import { createCabinMaterials } from "./materials";
 import { addMonuments } from "./monuments";
+import type { CabinMood } from "./passengers";
 import { DeckShape, placeName, seatPlaces, type CabinPlan } from "./plan";
 import { createSeating, type Seating } from "./seating";
+import { soundPlace } from "./sound-place";
 import { addStairs } from "./stairs";
 
 const DOOR_OPEN = 1.5;
@@ -19,6 +21,8 @@ const DOOR_OPEN = 1.5;
 const DOOR_REACH = 1.1;
 /** Belt signs go off above this height in metres (10,000 ft). */
 const SIGNS_OFF = 3048;
+/** Below this height in metres there is a lot to see outside. */
+const LOW = 900;
 /** Within this distance of a stairwell the other deck can be seen. */
 const STAIR_VIEW = 9;
 /** Half length of the stretch around the walker that gets sunlight and shadows. */
@@ -86,6 +90,8 @@ export function createCabin(
     let interior: Interior | null = null;
     let walker: FloorPoint | null = null;
     let swing = 0;
+    let clock = 0;
+    const mood: CabinMood = { view: 0, sleepy: 0 };
     const doorAt: FloorPoint = { x: 0, y: plan.cockpit.floor, z: plan.cockpit.aft };
 
     const showDecks = ({ y, z }: FloorPoint) => {
@@ -112,6 +118,13 @@ export function createCabin(
         if (!walker || !interior) return;
         showDecks(walker);
         followSun(walker);
+        clock += delta;
+        const moving = state.groundSpeed > 5 && state.heightAboveGround < LOW;
+        mood.view = moving ? 1 : 0.25;
+        mood.sleepy = moving ? 0.1 : 0.2 + 0.7 * lighting.nightFactor;
+        for (const each of interior.decks) {
+            if (each.group.visible) each.seating.animate(clock, mood);
+        }
         const { materials, light } = interior;
         materials.lamp.color.copy(light.update(lighting, state.orientation));
         const signs = state.onGround || state.altitude < SIGNS_OFF;
@@ -140,6 +153,7 @@ export function createCabin(
         seat: plan.seat,
         freeSeats: seats.filter(({ taken }) => !taken),
         placeName: (point) => placeName(plan, point),
+        soundAt: (point) => soundPlace(plan, point),
         setWalker(point, shadows) {
             walker = point;
             sunny = shadows;

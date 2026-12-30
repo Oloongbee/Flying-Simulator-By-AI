@@ -43,6 +43,7 @@ export const CRASH_MESSAGES: Record<CrashReason, string> = {
     terrain: "撞上了地面。注意高度和地形。",
     water: "掉进了水里。",
     obstacle: "撞上了建筑或树木。",
+    collision: "撞上了另一架飞机。滑行和进近时留意周围的飞机，听塔台的指令。",
     overstress: "过载超限，机体解体。拉起时要柔和。",
     overspeed: "超过极限速度，机体解体。俯冲时先收油门。",
 };
@@ -308,10 +309,11 @@ export class Session {
         this.events.onNotice?.("自动油门已断开");
     }
 
-    tick(delta: number, keys: KeySource, pad: PadReading | null): void {
+    /** `pace` is how often this is called per step of real time; held keys repeat in real time. */
+    tick(delta: number, keys: KeySource, pad: PadReading | null, pace = 1): void {
         const state = this.model.state;
         this.elapsed += delta;
-        this.adjustTargets(delta, keys);
+        this.adjustTargets(delta / pace, keys);
         if (this.pilot.throttleDemanded(keys, pad)) this.releaseAutothrottle();
         this.pilot.update(
             delta,

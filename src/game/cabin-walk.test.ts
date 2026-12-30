@@ -9,6 +9,7 @@ import {
     seatPlaces,
     type CabinPlan,
 } from "../aircraft/cabin/plan";
+import { soundPlace } from "../aircraft/cabin/sound-place";
 import type { Cabin, WalkArea } from "../core/types";
 import { CabinWalker, returnCall, stayReason } from "./cabin-walk";
 
@@ -23,6 +24,7 @@ const cabinOf = (plan: CabinPlan): Cabin => ({
         deck.sections.flatMap((section) => seatPlaces(deck, section)).filter((seat) => !seat.taken)
     ),
     placeName: (point) => placeName(plan, point),
+    soundAt: (point) => soundPlace(plan, point),
     setWalker: () => {},
 });
 

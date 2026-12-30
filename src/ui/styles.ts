@@ -35,6 +35,7 @@ h3 { font-size: 12px; color: var(--amber); font-weight: 600; margin: 14px 0 6px;
 .note { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 10px 22px;
     background: var(--panel); border: 1px solid var(--amber); border-radius: 4px; }
 .coach .autoflight { color: var(--green); font-size: 12px; }
+.coach .pace { color: var(--amber); font-weight: 600; width: max-content; margin: 0 auto 4px; }
 .gauge.alert b { color: var(--red); }
 .button, .card, select { font: inherit; color: var(--text); background: var(--ink);
     border: 1px solid var(--line); border-radius: 4px; padding: 7px 14px; cursor: pointer; }
@@ -82,6 +83,12 @@ td.value { text-align: right; color: var(--amber); font-size: 16px; white-space:
 .pedal .dot { top: 3px; }
 .tooltip { position: fixed; background: var(--ink); border: 1px solid var(--amber); padding: 3px 9px;
     border-radius: 3px; white-space: nowrap; font-size: 13px; }
+.subtitles { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+    max-width: min(760px, calc(100vw - 260px)); width: max-content; padding: 6px 16px;
+    background: rgba(12, 14, 15, .82); border-radius: 4px; font-size: 15px; }
+.subtitles b { margin-right: 10px; color: var(--amber); }
+.subtitles[data-kind="crew"] b { color: var(--green); }
+.subtitles[data-kind="cabin"] b { color: #8fc3e8; }
 .hint { position: fixed; left: 14px; bottom: 14px; color: var(--text); background: rgba(12, 14, 15, .7);
     padding: 4px 10px; border-radius: 4px; font-size: 12px; }
 .map { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;

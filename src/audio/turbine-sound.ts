@@ -20,6 +20,8 @@ export class TurbineSound {
     private readonly jet: boolean;
     private readonly reheatGain: GainNode | null = null;
     readonly bus: GainNode;
+    /** Towards the side on which the engines are nearest. */
+    private readonly direction: StereoPannerNode;
 
     /** `inside` passes through the cabin filter, `output` is the unmuffled bus. */
     constructor(
@@ -30,7 +32,8 @@ export class TurbineSound {
     ) {
         this.jet = spec.engineKind === "turbofan";
         this.bus = gain(context, 1);
-        this.bus.connect(output);
+        this.direction = context.createStereoPanner();
+        chain(this.bus, this.direction, output);
         const count = spec.engineCount;
         const harmonics = [0, 1, 0.55, 0.3, 0.22, 0.12, 0.08];
         const wave = context.createPeriodicWave(
@@ -62,6 +65,12 @@ export class TurbineSound {
             const crackle = filter(context, "lowpass", 650, 1.2);
             chain(loopNoise(context, noise), crackle, this.reheatGain, this.bus);
         }
+    }
+
+    /** `level` 1 is the flight deck or outside; `side` -1 … 1 from left to right ear. */
+    place(level: number, side: number): void {
+        glide(this.bus.gain, level, this.context, 0.15);
+        glide(this.direction.pan, side, this.context, 0.1);
     }
 
     update(engines: EngineState[], doppler: number, inside: boolean): void {
